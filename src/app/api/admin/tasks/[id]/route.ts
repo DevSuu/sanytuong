@@ -9,6 +9,13 @@ import {
   setTaskImage,
   deleteTaskImage,
 } from "@/lib/domain/task-image-service";
+import {
+  getTaskConfig,
+  setTaskConfig,
+  deleteTaskConfig,
+  extractSubmissionMetaFromHistory,
+  TaskMode,
+} from "@/lib/domain/task-config-service";
 
 export const dynamic = "force-dynamic";
 
@@ -67,13 +74,21 @@ export async function GET(
       return NextResponse.json({ error: "Không tìm thấy nhiệm vụ." }, { status: 404 });
     }
 
-    const imageUrl = await getTaskRawImage(task.id);
+    const [imageUrl, taskConfig] = await Promise.all([
+      getTaskRawImage(task.id),
+      getTaskConfig(task.id),
+    ]);
 
     return NextResponse.json({
       success: true,
       task: {
         ...task,
         imageUrl,
+        taskConfig,
+        applications: task.applications.map((app) => ({
+          ...app,
+          submissionMeta: extractSubmissionMetaFromHistory(app.history),
+        })),
       },
     });
   } catch (error) {
@@ -178,12 +193,49 @@ export async function PATCH(
       await setTaskImage(id, parsed.data.imageUrl);
     }
 
+    const {
+      taskMode,
+      allowIndividual,
+      requireAdvisor,
+      tracks,
+      externalUrl,
+      submissionGuide,
+      badgeLabel,
+    } = parsed.data;
+
+    let updatedConfig = await getTaskConfig(id);
+    if (
+      taskMode !== undefined ||
+      allowIndividual !== undefined ||
+      requireAdvisor !== undefined ||
+      tracks !== undefined ||
+      externalUrl !== undefined ||
+      submissionGuide !== undefined ||
+      badgeLabel !== undefined
+    ) {
+      updatedConfig = await setTaskConfig(id, {
+        mode: (taskMode as TaskMode | undefined) ?? updatedConfig.mode,
+        allowIndividual: allowIndividual ?? updatedConfig.allowIndividual,
+        requireAdvisor: requireAdvisor ?? updatedConfig.requireAdvisor,
+        tracks: tracks ?? updatedConfig.tracks,
+        externalUrl: externalUrl !== undefined ? externalUrl : updatedConfig.externalUrl,
+        submissionGuide:
+          submissionGuide !== undefined
+            ? submissionGuide
+            : updatedConfig.submissionGuide,
+        badgeLabel: badgeLabel !== undefined ? badgeLabel : updatedConfig.badgeLabel,
+      });
+    }
+
     triggerGoogleSheetsAutoSync("admin:task-update");
 
     return NextResponse.json({
       success: true,
       message: "Cập nhật thông tin nhiệm vụ thành công!",
-      task: updated,
+      task: {
+        ...updated,
+        taskConfig: updatedConfig,
+      },
     });
   } catch (error) {
     console.error("[AdminUpdateTaskError]", error);
@@ -224,7 +276,7 @@ export async function DELETE(
     }
 
     await db.task.delete({ where: { id } });
-    await deleteTaskImage(id);
+    await Promise.all([deleteTaskImage(id), deleteTaskConfig(id)]);
 
     triggerGoogleSheetsAutoSync("admin:task-delete");
 

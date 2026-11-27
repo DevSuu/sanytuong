@@ -6,6 +6,7 @@ import {
 import { DomainValidationError } from "@/lib/domain/task-state-machine";
 import { processPendingEmailJobs } from "@/lib/email/queue";
 import { triggerGoogleSheetsAutoSync } from "@/lib/google-sheets/sync-service";
+import { extractSubmissionMetaFromHistory } from "@/lib/domain/task-config-service";
 
 export const dynamic = "force-dynamic";
 
@@ -56,6 +57,14 @@ export async function POST(
       return await verifyTaskApplicationEmailOtp(tx, task.id, applicationId, otp);
     });
 
+    const historyRows = await db.taskApplicationHistory.findMany({
+      where: { applicationId },
+      orderBy: { createdAt: "desc" },
+      take: 5,
+      select: { metadata: true },
+    });
+    const submissionMeta = extractSubmissionMetaFromHistory(historyRows);
+
     triggerGoogleSheetsAutoSync("task:verify-otp");
 
     // 3. Trigger dev/test email processing in background
@@ -75,6 +84,7 @@ export async function POST(
         taskId: result.application.taskId,
         proposal: result.application.proposal,
         status: result.application.status,
+        submissionMeta,
         submittedAt: result.application.submittedAt?.toISOString() || null,
         createdAt: result.application.createdAt.toISOString(),
         updatedAt: result.application.updatedAt.toISOString(),
@@ -83,8 +93,9 @@ export async function POST(
             result.application as {
               members?: Array<{
                 id: string;
+                memberType: "STUDENT" | "ADVISOR";
+                isLeader: boolean;
                 fullName: string;
-                role?: string | null;
                 studentCode?: string | null;
                 className?: string | null;
                 email: string;
@@ -94,8 +105,9 @@ export async function POST(
             }
           ).members?.map((m) => ({
             id: m.id,
+            memberType: m.memberType,
+            isLeader: m.isLeader,
             fullName: m.fullName,
-            role: m.role,
             studentCode: m.studentCode,
             className: m.className,
             email: m.email,

@@ -177,8 +177,19 @@ const ALLOWED_TASK_TRANSITIONS: Record<TaskStatus, TaskStatus[]> = {
   CANCELLED: [],
 };
 
-export function canTransitionTask(oldStatus: TaskStatus, newStatus: TaskStatus): boolean {
+export function canTransitionTask(
+  oldStatus: TaskStatus,
+  newStatus: TaskStatus,
+  options?: { isCompetitionScreening?: boolean },
+): boolean {
   if (oldStatus === newStatus) return false;
+  if (
+    options?.isCompetitionScreening &&
+    newStatus === TaskStatus.COMPLETED &&
+    (oldStatus === TaskStatus.OPEN || oldStatus === TaskStatus.CLOSED)
+  ) {
+    return true;
+  }
   const allowed = ALLOWED_TASK_TRANSITIONS[oldStatus];
   return Boolean(allowed && allowed.includes(newStatus));
 }
@@ -187,8 +198,9 @@ export function assertValidTaskTransition(
   oldStatus: TaskStatus,
   newStatus: TaskStatus,
   reason?: string | null,
+  options?: { isCompetitionScreening?: boolean },
 ): void {
-  if (!canTransitionTask(oldStatus, newStatus)) {
+  if (!canTransitionTask(oldStatus, newStatus, options)) {
     throw new InvalidTaskTransitionError(
       `Không thể chuyển trạng thái nhiệm vụ từ "${TASK_STATUS_LABELS[oldStatus]}" sang "${TASK_STATUS_LABELS[newStatus]}".`,
     );
@@ -201,9 +213,8 @@ export function assertValidTaskTransition(
 
 /**
  * Group member business rules validation for Task Application per Sections 5, 6, 7:
- * - 2 to 10 members
- * - At least 1 Student
- * - At least 1 Advisor (GVHD)
+ * - Default (SINGLE_WINNER): 2 to 10 members, >= 1 Student, >= 1 Advisor (GVHD)
+ * - Flexible (COMPETITION_SCREENING): configurable allowIndividual (1..10) & requireAdvisor
  * - Exactly 1 Leader (must be Student, cannot be Advisor)
  * - Leader identity must match the Submitter
  * - No duplicate member by normalized studentCode or email
@@ -211,9 +222,17 @@ export function assertValidTaskTransition(
 export function validateTaskApplicationMembers(
   submitter: { fullName: string; studentCode: string; emailNormalized: string },
   members: MemberInputDto[],
+  options?: { allowIndividual?: boolean; requireAdvisor?: boolean },
 ): void {
-  if (!members || members.length < 2) {
-    throw new DomainValidationError("Nhóm đăng ký nhiệm vụ phải có tối thiểu 2 thành viên (ít nhất 1 Sinh viên và 1 GVHD).");
+  const allowIndividual = options?.allowIndividual ?? false;
+  const requireAdvisor = options?.requireAdvisor ?? true;
+
+  if (!allowIndividual) {
+    if (!members || members.length < 2) {
+      throw new DomainValidationError("Nhóm đăng ký nhiệm vụ phải có tối thiểu 2 thành viên (ít nhất 1 Sinh viên và 1 GVHD).");
+    }
+  } else if (!members || members.length < 1) {
+    throw new DomainValidationError("Hồ sơ đăng ký phải có ít nhất 1 thành viên (Người đại diện).");
   }
 
   if (members.length > 10) {
@@ -228,7 +247,7 @@ export function validateTaskApplicationMembers(
     throw new DomainValidationError("Nhóm đăng ký nhiệm vụ bắt buộc phải có ít nhất 1 Sinh viên.");
   }
 
-  if (advisors.length < 1) {
+  if (requireAdvisor && advisors.length < 1) {
     throw new DomainValidationError("Nhóm đăng ký nhiệm vụ bắt buộc phải có ít nhất 1 Giảng viên hướng dẫn (GVHD).");
   }
 

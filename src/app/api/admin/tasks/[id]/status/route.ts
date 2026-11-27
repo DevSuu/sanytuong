@@ -16,6 +16,7 @@ import { enqueueEmailJob, processPendingEmailJobs } from "@/lib/email/queue";
 import { decryptToken } from "@/lib/crypto";
 import { getAppUrl } from "@/lib/app-url";
 import { triggerGoogleSheetsAutoSync } from "@/lib/google-sheets/sync-service";
+import { getTaskConfig } from "@/lib/domain/task-config-service";
 
 export const dynamic = "force-dynamic";
 
@@ -69,9 +70,14 @@ export async function POST(
       return NextResponse.json({ error: "Không tìm thấy nhiệm vụ." }, { status: 404 });
     }
 
+    const taskConfig = await getTaskConfig(id);
+    const isCompetitionScreening = taskConfig.mode === "COMPETITION_SCREENING";
+
     // Validate transition
     try {
-      assertValidTaskTransition(task.status, newStatus, reason);
+      assertValidTaskTransition(task.status, newStatus, reason, {
+        isCompetitionScreening,
+      });
     } catch (err: unknown) {
       if (err instanceof InvalidTaskTransitionError) {
         return NextResponse.json({ error: err.message }, { status: 400 });
@@ -103,9 +109,9 @@ export async function POST(
         },
       });
 
-      // If completed or cancelled, notify selected group leader if one exists
+      // If completed or cancelled, notify selected group leader if one exists (SINGLE_WINNER mode)
       const selectedApp = task.applications[0];
-      if (selectedApp && newStatus === TaskStatus.COMPLETED) {
+      if (!isCompetitionScreening && selectedApp && newStatus === TaskStatus.COMPLETED) {
         let lookupUrl = `${appUrl}/tra-cuu`;
         if (selectedApp.submitter.lookupCredential) {
           try {

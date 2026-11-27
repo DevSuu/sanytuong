@@ -4,6 +4,10 @@ import { getAdminSession } from "@/lib/auth";
 import { getDb } from "@/lib/db";
 import { AdminTaskDetailClient } from "@/components/admin-task-detail-client";
 import { getTaskRawImage } from "@/lib/domain/task-image-service";
+import {
+  getTaskConfig,
+  extractSubmissionMetaFromHistory,
+} from "@/lib/domain/task-config-service";
 
 export const dynamic = "force-dynamic";
 
@@ -60,7 +64,20 @@ export default async function AdminTaskDetailPage({ params }: PageProps) {
     notFound();
   }
 
-  const imageUrl = await getTaskRawImage(task.id);
+  const [imageUrl, taskConfig] = await Promise.all([
+    getTaskRawImage(task.id),
+    getTaskConfig(task.id),
+  ]);
 
-  return <AdminTaskDetailClient task={{ ...task, imageUrl }} />;
+  const enrichedTask = {
+    ...task,
+    imageUrl,
+    taskConfig,
+    applications: task.applications.map((app) => ({
+      ...app,
+      submissionMeta: extractSubmissionMetaFromHistory(app.history),
+    })),
+  };
+
+  return <AdminTaskDetailClient task={enrichedTask} />;
 }

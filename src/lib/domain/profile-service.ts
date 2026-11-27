@@ -8,7 +8,6 @@ import {
 import { hashToken } from "@/lib/crypto";
 import {
   DomainValidationError,
-  RepresentativeLimitExceededError,
   ForbiddenEditFieldError,
   MemberInputDto,
 } from "./profile-state-machine";
@@ -118,50 +117,6 @@ export async function authenticateLeaderByLookupToken(
     submitter: credential.submitter,
     profile: idea.projectProfile,
   };
-}
-
-type TxClient = Parameters<Parameters<PrismaClient["$transaction"]>[0]>[0];
-
-/**
- * Enforces the strict rule that a student cannot be leader of more than 3 ideas.
- * Uses PostgreSQL advisory xact lock to serialize concurrent submission attempts
- * for the same student code across concurrent transactions.
- */
-export async function checkAndLockRepresentativeLimit(
-  tx: TxClient,
-  studentCode: string,
-  currentIdeaId: string,
-): Promise<void> {
-  const normCode = studentCode.trim().toUpperCase();
-
-  // Acquire PostgreSQL transaction-scoped advisory lock for this student code
-  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('leader-rep-limit:' || ${normCode}))`;
-
-  // Query distinct ideas where this student is Leader (excluding current idea)
-  const existingLeaderMembers = await tx.projectMember.findMany({
-    where: {
-      isLeader: true,
-      studentCode: { equals: studentCode.trim(), mode: "insensitive" },
-      profile: {
-        ideaId: { not: currentIdeaId },
-      },
-    },
-    select: {
-      profile: {
-        select: {
-          ideaId: true,
-        },
-      },
-    },
-  });
-
-  const distinctIdeas = new Set(
-    existingLeaderMembers.map((m: { profile: { ideaId: string } }) => m.profile.ideaId),
-  );
-
-  if (distinctIdeas.size >= 3) {
-    throw new RepresentativeLimitExceededError(studentCode, distinctIdeas.size);
-  }
 }
 
 export interface StructuredFieldChange {

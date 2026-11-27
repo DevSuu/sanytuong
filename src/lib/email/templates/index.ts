@@ -572,6 +572,48 @@ Ban tổ chức Cuộc thi Sáng tạo UTT`;
       const taskTitle = String(payload.taskTitle || "Nhiệm vụ đặt hàng");
       const otp = String(payload.otp || "");
       const expiresMinutes = Number(payload.expiresMinutes || 10);
+      const isComp = Boolean(payload.isCompetitionScreening);
+      const initiativeTitle = payload.initiativeTitle ? String(payload.initiativeTitle) : "";
+
+      if (isComp) {
+        const subject = `[UTT - Sáng tạo 4.0] Mã xác thực nộp hồ sơ sơ tuyển "${taskTitle}": ${otp}`;
+        const text = `Kính gửi ${leaderName},
+
+Bạn vừa đăng ký tham gia vòng sơ tuyển cấp Trường cho cuộc thi / sáng kiến: "${taskTitle}".
+${initiativeTitle ? `- Tên sáng kiến / đề tài: ${initiativeTitle}\n` : ""}
+Mã xác thực OTP (6 chữ số) của bạn là:
+
+${otp}
+
+Mã này có hiệu lực trong vòng ${expiresMinutes} phút và chỉ được sử dụng 1 lần.
+Nếu bạn không thực hiện đăng ký này, vui lòng bỏ qua email.
+
+Trân trọng,
+Ban tổ chức Cuộc thi Sáng tạo UTT
+Email hỗ trợ: i4t@utt.edu.vn`;
+
+        const html = baseHtmlLayout(
+          subject,
+          `
+        <div class="greeting">Kính gửi ${leaderName},</div>
+        <p>Bạn hoặc nhóm tác giả vừa đăng ký tham gia vòng sơ tuyển cấp Trường: <strong>${taskTitle}</strong>.</p>
+        ${initiativeTitle ? `<p><strong>Tên sáng kiến / đề tài:</strong> ${initiativeTitle}</p>` : ""}
+        <p>Để hoàn tất việc gửi hồ sơ và xác thực quyền sở hữu email người đại diện, vui lòng nhập mã OTP 6 chữ số dưới đây:</p>
+
+        <div style="background: #f8fafc; border: 2px dashed #0284c7; border-radius: 8px; padding: 20px; text-align: center; margin: 24px 0;">
+          <span style="display: block; font-size: 13px; font-weight: 600; color: #64748b; text-transform: uppercase; letter-spacing: 1px; margin-bottom: 8px;">Mã xác thực email (OTP)</span>
+          <span style="display: inline-block; font-size: 32px; font-weight: 800; letter-spacing: 8px; color: #0284c7; font-family: monospace;">${otp}</span>
+          <span style="display: block; font-size: 12px; color: #94a3b8; margin-top: 8px;">Mã có hiệu lực trong vòng ${expiresMinutes} phút (nhập sai tối đa 5 lần)</span>
+        </div>
+
+        <p style="font-size: 13px; color: #64748b; margin-top: 16px;">
+          Nếu bạn không thực hiện yêu cầu này, vui lòng bỏ qua email này. Không chia sẻ mã xác thực cho bất kỳ ai để đảm bảo an toàn cho hồ sơ của bạn.
+        </p>
+      `,
+        );
+
+        return { subject, text, html };
+      }
 
       const subject = `[UTT - Sáng tạo 4.0] Mã xác thực đăng ký nhiệm vụ "${taskTitle}": ${otp}`;
       const text = `Kính gửi ${leaderName},
@@ -616,6 +658,55 @@ Email hỗ trợ: i4t@utt.edu.vn`;
       const taskTitle = String(payload.taskTitle || "Nhiệm vụ đặt hàng");
       const orderingOrg = String(payload.orderingOrganization || "Đơn vị đặt hàng");
       const lookupUrl = payload.lookupUrl ? String(payload.lookupUrl) : "";
+      const isComp = Boolean(payload.isCompetitionScreening);
+      const initiativeTitle = payload.initiativeTitle ? String(payload.initiativeTitle) : "";
+      const selectedTrack = payload.selectedTrack ? String(payload.selectedTrack) : "";
+
+      if (isComp) {
+        const subject = `[UTT - Sáng tạo 4.0] Tiếp nhận hồ sơ sơ tuyển "${taskTitle}"`;
+        const text = `Kính gửi ${leaderName},
+
+Nhà trường đã tiếp nhận hồ sơ sáng kiến / đề tài của bạn (và nhóm) vào vòng sơ tuyển cấp Trường:
+
+- Cuộc thi / Chương trình: ${taskTitle}
+- Đơn vị tổ chức / phát động: ${orderingOrg}
+${initiativeTitle ? `- Tên sáng kiến / đề tài: ${initiativeTitle}\n` : ""}${selectedTrack ? `- Chủ đề / Hạng mục: ${selectedTrack}\n` : ""}
+Hội đồng chuyên môn sẽ thẩm định, góp ý và thông báo kết quả xét chọn cử đi thi chính thức qua email này.
+${lookupUrl ? `\nBạn có thể theo dõi trạng thái hồ sơ tại liên kết tra cứu cá nhân:\n${lookupUrl}\n` : ""}
+Trân trọng,
+Ban tổ chức Cuộc thi Sáng tạo UTT
+Email hỗ trợ: i4t@utt.edu.vn`;
+
+        const html = baseHtmlLayout(
+          subject,
+          `
+        <div class="greeting">Kính gửi ${leaderName},</div>
+        <p>Nhà trường đã tiếp nhận hồ sơ tham dự vòng sơ tuyển cấp Trường của bạn (và nhóm tác giả).</p>
+
+        <div class="info-box">
+          <div class="info-label">Cuộc thi / Chương trình</div>
+          <div class="info-value">${taskTitle}</div>
+          <p style="margin: 8px 0 0; font-size: 14px; color: #334155;"><strong>Đơn vị tổ chức:</strong> ${orderingOrg}</p>
+          ${initiativeTitle ? `<p style="margin: 6px 0 0; font-size: 14px; color: #0f172a;"><strong>Tên sáng kiến / đề tài:</strong> ${initiativeTitle}</p>` : ""}
+          ${selectedTrack ? `<p style="margin: 6px 0 0; font-size: 13px; color: #475569;"><strong>Chủ đề / Hạng mục:</strong> ${selectedTrack}</p>` : ""}
+        </div>
+
+        <p>Hội đồng chuyên môn sẽ thẩm định, đóng góp ý kiến hoàn thiện và thông báo kết quả sơ tuyển sớm nhất qua email này.</p>
+
+        ${
+          lookupUrl
+            ? `
+        <div class="btn-container">
+          <a href="${lookupUrl}" class="btn" target="_blank">Theo dõi tiến độ hồ sơ</a>
+        </div>
+        `
+            : ""
+        }
+      `,
+        );
+
+        return { subject, text, html };
+      }
 
       const subject = `[UTT - Sáng tạo 4.0] Tiếp nhận hồ sơ đăng ký nhiệm vụ "${taskTitle}"`;
       const text = `Kính gửi ${leaderName},
@@ -666,6 +757,81 @@ Email hỗ trợ: i4t@utt.edu.vn`;
       const orderingOrg = String(payload.orderingOrganization || "Đơn vị đặt hàng");
       const adminNote = payload.adminNote ? String(payload.adminNote) : "";
       const lookupUrl = payload.lookupUrl ? String(payload.lookupUrl) : "";
+      const isComp = Boolean(payload.isCompetitionScreening);
+      const initiativeTitle = payload.initiativeTitle ? String(payload.initiativeTitle) : "";
+      const selectedTrack = payload.selectedTrack ? String(payload.selectedTrack) : "";
+      const externalUrl = payload.externalUrl ? String(payload.externalUrl) : "";
+      const submissionGuide = payload.submissionGuide ? String(payload.submissionGuide) : "";
+
+      if (isComp) {
+        const subject = `[UTT - Sáng tạo 4.0] Chúc mừng! Đề tài của bạn đạt sơ tuyển cuộc thi "${taskTitle}"`;
+        const text = `Kính gửi ${leaderName},
+
+🎉 CHÚC MỪNG BẠN VÀ NHÓM TÁC GIẢ!
+
+Hội đồng sơ tuyển cấp Trường UTT trân trọng thông báo đề tài của bạn ĐÃ ĐẠT VÒNG SƠ TUYỂN để đại diện sinh viên Nhà trường tham dự cuộc thi chính thức:
+
+- Cuộc thi: ${taskTitle}
+- Đơn vị tổ chức: ${orderingOrg}
+${initiativeTitle ? `- Tên sáng kiến / đề tài: ${initiativeTitle}\n` : ""}${selectedTrack ? `- Chủ đề / Hạng mục: ${selectedTrack}\n` : ""}${adminNote ? `- Nhận xét / Góp ý hoàn thiện từ Hội đồng: ${adminNote}\n` : ""}${submissionGuide ? `\nHướng dẫn bước tiếp theo để nộp bài chính thức:\n${submissionGuide}\n` : ""}${externalUrl ? `\nCổng / Website cuộc thi chính thức:\n${externalUrl}\n` : ""}${lookupUrl ? `\nChi tiết hồ sơ trên hệ thống UTT:\n${lookupUrl}\n` : ""}
+Trân trọng,
+Ban tổ chức Cuộc thi Sáng tạo UTT
+Email hỗ trợ: i4t@utt.edu.vn`;
+
+        const html = baseHtmlLayout(
+          subject,
+          `
+        <div class="greeting">Kính gửi ${leaderName},</div>
+        <p style="color: #16a34a; font-weight: 700; font-size: 18px;">🎉 CHÚC MỪNG ĐỀ TÀI ĐẠT VÒNG SƠ TUYỂN CẤP TRƯỜNG!</p>
+        <p>Hội đồng chuyên môn UTT trân trọng thông báo sáng kiến / đề tài của bạn (và nhóm tác giả) <strong>ĐÃ ĐƯỢC CHỌN CỬ THAM DỰ</strong> cuộc thi chính thức.</p>
+
+        <div class="info-box" style="border-left: 4px solid #16a34a;">
+          <div class="info-label">Cuộc thi / Chương trình</div>
+          <div class="info-value" style="color: #16a34a;">${taskTitle}</div>
+          <p style="margin: 8px 0 0; font-size: 14px; color: #334155;"><strong>Đơn vị tổ chức:</strong> ${orderingOrg}</p>
+          ${initiativeTitle ? `<p style="margin: 6px 0 0; font-size: 14px; color: #0f172a;"><strong>Tên sáng kiến / đề tài:</strong> ${initiativeTitle}</p>` : ""}
+          ${selectedTrack ? `<p style="margin: 6px 0 0; font-size: 13px; color: #475569;"><strong>Chủ đề / Hạng mục:</strong> ${selectedTrack}</p>` : ""}
+        </div>
+
+        ${
+          adminNote
+            ? `
+        <div class="reason-box" style="border-left-color: #16a34a; background-color: #f0fdf4; color: #166534;">
+          <strong>Góp ý hoàn thiện / Nhắn gửi từ Hội đồng:</strong><br/>
+          ${adminNote}
+        </div>
+        `
+            : ""
+        }
+
+        ${
+          submissionGuide
+            ? `
+        <div class="info-box" style="background: #eff6ff; border-color: #bfdbfe;">
+          <div class="info-label" style="color: #1d4ed8;">Hướng dẫn nộp bài lên cổng chính thức</div>
+          <p style="margin: 8px 0 0; font-size: 14px; color: #1e3a8a; white-space: pre-wrap;">${submissionGuide}</p>
+        </div>
+        `
+            : `<p>Vui lòng rà soát góp ý của Hội đồng (nếu có) và chuẩn bị hồ sơ hoàn chỉnh theo thể lệ cuộc thi để gửi lên cổng chính thức của Ban Tổ chức.</p>`
+        }
+
+        <div class="btn-container">
+          ${
+            externalUrl
+              ? `<a href="${externalUrl}" class="btn" style="background-color: #16a34a; margin: 4px;" target="_blank">Mở Cổng Cuộc thi Chính thức</a>`
+              : ""
+          }
+          ${
+            lookupUrl
+              ? `<a href="${lookupUrl}" class="btn" style="background-color: #ea580c; margin: 4px;" target="_blank">Xem hồ sơ trên hệ thống UTT</a>`
+              : ""
+          }
+        </div>
+      `,
+        );
+
+        return { subject, text, html };
+      }
 
       const subject = `[UTT - Sáng tạo 4.0] Chúc mừng! Nhóm bạn đã được chọn thực hiện nhiệm vụ "${taskTitle}"`;
       const text = `Kính gửi ${leaderName},
@@ -729,6 +895,63 @@ Email hỗ trợ: i4t@utt.edu.vn`;
       const taskTitle = String(payload.taskTitle || "Nhiệm vụ đặt hàng");
       const orderingOrg = String(payload.orderingOrganization || "Đơn vị đặt hàng");
       const lookupUrl = payload.lookupUrl ? String(payload.lookupUrl) : "";
+      const isComp = Boolean(payload.isCompetitionScreening);
+      const initiativeTitle = payload.initiativeTitle ? String(payload.initiativeTitle) : "";
+      const adminNote = payload.adminNote ? String(payload.adminNote) : "";
+      const externalUrl = payload.externalUrl ? String(payload.externalUrl) : "";
+
+      if (isComp) {
+        const subject = `[UTT - Sáng tạo 4.0] Kết quả sơ tuyển cuộc thi "${taskTitle}"`;
+        const text = `Kính gửi ${leaderName},
+
+Cảm ơn bạn và nhóm tác giả đã gửi đề tài tham gia vòng sơ tuyển cấp Trường cho cuộc thi "${taskTitle}" (${orderingOrg}).
+${initiativeTitle ? `- Tên sáng kiến / đề tài: ${initiativeTitle}\n` : ""}${adminNote ? `- Góp ý từ Hội đồng: ${adminNote}\n` : ""}
+Sau quá trình đánh giá, đề tài hiện chưa nằm trong danh sách các phương án đại diện Nhà trường ở vòng sơ tuyển đợt này.
+
+Nhà trường ghi nhận tinh thần đổi mới sáng tạo của bạn; bạn vẫn có thể tham khảo góp ý để hoàn thiện hơn và tìm hiểu thêm thể lệ cuộc thi chính thức.
+${externalUrl ? `\nTrang thông tin cuộc thi chính thức: ${externalUrl}\n` : ""}${lookupUrl ? `\nTra cứu hồ sơ của bạn tại:\n${lookupUrl}\n` : ""}
+Trân trọng,
+Ban tổ chức Cuộc thi Sáng tạo UTT`;
+
+        const html = baseHtmlLayout(
+          subject,
+          `
+        <div class="greeting">Kính gửi ${leaderName},</div>
+        <p>Cảm ơn bạn đã dành tâm huyết gửi đề tài tham dự vòng sơ tuyển cấp Trường cho cuộc thi <strong>"${taskTitle}"</strong> từ <strong>${orderingOrg}</strong>.</p>
+
+        <div class="info-box">
+          <div class="info-label">Cuộc thi / Chương trình</div>
+          <div class="info-value" style="color: #64748b;">${taskTitle}</div>
+          ${initiativeTitle ? `<p style="margin: 6px 0 0; font-size: 14px; color: #334155;"><strong>Đề tài đã nộp:</strong> ${initiativeTitle}</p>` : ""}
+        </div>
+
+        ${
+          adminNote
+            ? `
+        <div class="reason-box">
+          <strong>Nhận xét từ Hội đồng chuyên môn:</strong><br/>
+          ${adminNote}
+        </div>
+        `
+            : ""
+        }
+
+        <p>Sau khi xem xét kỹ lưỡng, đề tài của bạn chưa được chọn trong đợt sơ tuyển cấp Trường lần này. Hội đồng đánh giá cao nỗ lực nghiên cứu của bạn và mong tiếp tục đón nhận những sáng kiến mới trong các đợt tới!</p>
+
+        ${
+          lookupUrl
+            ? `
+        <div class="btn-container">
+          <a href="${lookupUrl}" class="btn" style="background-color: #64748b;" target="_blank">Xem hồ sơ của bạn</a>
+        </div>
+        `
+            : ""
+        }
+      `,
+        );
+
+        return { subject, text, html };
+      }
 
       const subject = `[UTT - Sáng tạo 4.0] Thông báo kết quả lựa chọn nhiệm vụ "${taskTitle}"`;
       const text = `Kính gửi ${leaderName},

@@ -9,6 +9,7 @@ import {
 import { taskApplicationDraftSchema } from "@/lib/validation/task-schema";
 import { DomainValidationError } from "@/lib/domain/task-state-machine";
 import { triggerGoogleSheetsAutoSync } from "@/lib/google-sheets/sync-service";
+import { buildSubmissionMetaPayload } from "@/lib/domain/task-config-service";
 
 export const dynamic = "force-dynamic";
 
@@ -35,6 +36,9 @@ export async function POST(
 
     const {
       proposal,
+      initiativeTitle,
+      selectedTrack,
+      attachmentUrl,
       fullName,
       studentCode,
       className,
@@ -215,6 +219,11 @@ export async function POST(
           actorRole: "LEADER",
           action: TaskApplicationHistoryAction.APPLICATION_DRAFT_SAVED,
           reason: "Lưu bản nháp đơn đăng ký nhiệm vụ.",
+          metadata: buildSubmissionMetaPayload({
+            initiativeTitle,
+            selectedTrack,
+            attachmentUrl,
+          }),
         },
       });
 

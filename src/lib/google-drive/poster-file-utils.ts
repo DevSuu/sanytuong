@@ -104,3 +104,55 @@ export function formatVietnamDate(value?: string | Date | null): string {
   }
   return `${map.day || "01"}/${map.month || "01"}/${map.year || "1970"}`;
 }
+
+/**
+ * Formats a Date/ISO string as YYYY-MM-DD in Asia/Ho_Chi_Minh timezone for <input type="date">.
+ */
+export function formatVietnamDateInput(value?: string | Date | null): string {
+  if (!value) return "";
+  const date = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Asia/Ho_Chi_Minh",
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+  }).formatToParts(date);
+  const map: Record<string, string> = {};
+  for (const p of parts) {
+    if (p.type !== "literal") map[p.type] = p.value;
+  }
+  return `${map.year || "1970"}-${map.month || "01"}-${map.day || "01"}`;
+}
+
+/**
+ * Converts a YYYY-MM-DD string from <input type="date"> into ISO UTC representing 23:59:59.999+07:00.
+ */
+export function parseVietnamEndOfDayIso(dateInput?: string | null): string | null {
+  if (!dateInput || typeof dateInput !== "string") return null;
+  const trimmed = dateInput.trim();
+  if (!trimmed) return null;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+    const d = new Date(`${trimmed}T23:59:59.999+07:00`);
+    return Number.isNaN(d.getTime()) ? null : d.toISOString();
+  }
+  const parsed = new Date(trimmed);
+  return Number.isNaN(parsed.getTime()) ? null : parsed.toISOString();
+}
+
+/**
+ * Checks whether a deadline has passed in Vietnam time.
+ * Legacy dates saved at 00:00:00.000Z from <input type="date"> are treated as 23:59:59.999+07:00 of that date.
+ */
+export function isVietnamDeadlinePassed(deadline?: string | Date | null): boolean {
+  if (!deadline) return false;
+  const d = deadline instanceof Date ? deadline : new Date(deadline);
+  if (Number.isNaN(d.getTime())) return false;
+  const iso = d.toISOString();
+  if (iso.endsWith("T00:00:00.000Z")) {
+    const datePart = iso.slice(0, 10);
+    const endOfDay = new Date(`${datePart}T23:59:59.999+07:00`);
+    return Date.now() > endOfDay.getTime();
+  }
+  return Date.now() > d.getTime();
+}

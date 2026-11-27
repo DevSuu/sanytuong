@@ -24,6 +24,13 @@ import {
 import { enqueueEmailJob } from "@/lib/email/queue";
 import { getDb } from "@/lib/db";
 import { getAppUrl } from "@/lib/app-url";
+import {
+  TASK_CONFIG_PROBE_ID,
+  TaskExtendedConfig,
+  DEFAULT_SINGLE_WINNER_CONFIG,
+  extractSubmissionMetaFromHistory,
+  normalizeTaskConfig,
+} from "./task-config-service";
 
 export interface TaskLeaderAuthContext {
   task: Task;
@@ -310,6 +317,187 @@ export async function selectWinningTaskApplication(
   };
 }
 
+export interface CompetitionReviewResult {
+  task: Task;
+  selectedApplication: TaskApplication;
+  decision: "SELECTED" | "NOT_SELECTED";
+  unselectedCount: number;
+}
+
+/**
+ * Independently reviews an application in COMPETITION_SCREENING mode.
+ * Allows selecting multiple winning entries or marking individual entries NOT_SELECTED
+ * while Task is OPEN, CLOSED, or IN_PROGRESS without modifying task.status or rejecting peers.
+ */
+export async function reviewCompetitionTaskApplication(
+  tx: TxClient,
+  taskId: string,
+  applicationId: string,
+  decision: "SELECTED" | "NOT_SELECTED",
+  adminUserId: string,
+  adminUserEmail?: string,
+  adminNote?: string,
+  taskConfig?: TaskExtendedConfig,
+): Promise<CompetitionReviewResult> {
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('task-selection:' || ${taskId}))`;
+
+  const task = await tx.task.findUnique({
+    where: { id: taskId },
+  });
+
+  if (!task) {
+    throw new DomainValidationError("Nhiệm vụ / Cuộc thi không tồn tại.");
+  }
+
+  const allowedTaskStatuses: TaskStatus[] = [
+    TaskStatus.OPEN,
+    TaskStatus.CLOSED,
+    TaskStatus.IN_PROGRESS,
+  ];
+  if (!allowedTaskStatuses.includes(task.status)) {
+    throw new TaskConcurrencyConflictError(
+      `Cuộc thi hiện ở trạng thái "${task.status}". Không thể xét duyệt hồ sơ lúc này.`,
+    );
+  }
+
+  const targetApp = await tx.taskApplication.findUnique({
+    where: { id: applicationId },
+    include: {
+      submitter: {
+        include: { lookupCredential: true },
+      },
+      history: {
+        orderBy: { createdAt: "desc" },
+      },
+    },
+  });
+
+  if (!targetApp || targetApp.taskId !== taskId) {
+    throw new DomainValidationError("Hồ sơ đăng ký không thuộc cuộc thi này.");
+  }
+
+  const reviewableStatuses: TaskApplicationStatus[] = [
+    TaskApplicationStatus.SUBMITTED,
+    TaskApplicationStatus.SELECTED,
+    TaskApplicationStatus.NOT_SELECTED,
+  ];
+  if (!reviewableStatuses.includes(targetApp.status)) {
+    throw new DomainValidationError(
+      `Hồ sơ hiện ở trạng thái "${targetApp.status}". Chỉ hồ sơ đã xác thực OTP mới có thể xét duyệt.`,
+    );
+  }
+
+  const cleanNote = adminNote?.trim() || "";
+  const defaultFeedback =
+    decision === "SELECTED"
+      ? "Đề tài đạt vòng sơ tuyển cấp Trường để tham dự cuộc thi chính thức."
+      : "Đề tài chưa phù hợp với tiêu chí chọn cử đi thi đợt này.";
+  const nextFeedback = cleanNote || defaultFeedback;
+
+  const updatedApp = await tx.taskApplication.update({
+    where: { id: applicationId },
+    data: {
+      status:
+        decision === "SELECTED"
+          ? TaskApplicationStatus.SELECTED
+          : TaskApplicationStatus.NOT_SELECTED,
+      selectedAt: decision === "SELECTED" ? new Date() : null,
+      adminFeedback: nextFeedback,
+    },
+  });
+
+  const cfg = taskConfig || DEFAULT_SINGLE_WINNER_CONFIG;
+  const submissionMeta = extractSubmissionMetaFromHistory(targetApp.history);
+
+  await tx.taskHistory.create({
+    data: {
+      taskId,
+      actorId: adminUserId,
+      actorRole: "ADMIN",
+      action:
+        decision === "SELECTED"
+          ? TaskHistoryAction.TASK_APPLICATION_SELECTED
+          : TaskHistoryAction.TASK_UPDATED,
+      reason:
+        decision === "SELECTED"
+          ? cleanNote ||
+            `Ban tổ chức duyệt hồ sơ của ${targetApp.submitter.fullName} đạt sơ tuyển cử đi thi.`
+          : cleanNote ||
+            `Ban tổ chức đánh dấu hồ sơ của ${targetApp.submitter.fullName} chưa đạt sơ tuyển.`,
+      metadata: {
+        applicationId,
+        selectedSubmitterId: targetApp.submitterId,
+        decision,
+        adminUserEmail,
+        isCompetitionScreening: true,
+        initiativeTitle: submissionMeta.initiativeTitle,
+      },
+    },
+  });
+
+  await tx.taskApplicationHistory.create({
+    data: {
+      applicationId: targetApp.id,
+      actorId: adminUserId,
+      actorRole: "ADMIN",
+      action:
+        decision === "SELECTED"
+          ? TaskApplicationHistoryAction.APPLICATION_SELECTED
+          : TaskApplicationHistoryAction.APPLICATION_NOT_SELECTED,
+      reason: nextFeedback,
+      metadata: {
+        decision,
+        adminUserEmail,
+        isCompetitionScreening: true,
+      },
+    },
+  });
+
+  const statusChanged = targetApp.status !== decision;
+  const hasNewNote = Boolean(cleanNote && cleanNote !== (targetApp.adminFeedback || ""));
+
+  if (statusChanged || hasNewNote) {
+    const appUrl = getAppUrl();
+    let lookupUrl = `${appUrl}/tra-cuu`;
+    if (targetApp.submitter.lookupCredential) {
+      try {
+        const rawToken = decryptToken(targetApp.submitter.lookupCredential.encryptedToken);
+        lookupUrl = `${appUrl}/tra-cuu/${rawToken}`;
+      } catch {
+        // Fallback url
+      }
+    }
+
+    await enqueueEmailJob(tx, {
+      type:
+        decision === "SELECTED"
+          ? EmailJobType.TASK_APPLICATION_SELECTED
+          : EmailJobType.TASK_APPLICATION_NOT_SELECTED,
+      recipient: targetApp.submitter.email,
+      payload: {
+        leaderName: targetApp.submitter.fullName,
+        taskTitle: task.title,
+        orderingOrganization: task.orderingOrganization,
+        lookupUrl,
+        adminNote: cleanNote,
+        isCompetitionScreening: true,
+        initiativeTitle: submissionMeta.initiativeTitle || "",
+        selectedTrack: submissionMeta.selectedTrack || "",
+        externalUrl: cfg.externalUrl || "",
+        submissionGuide: cfg.submissionGuide || "",
+      },
+      idempotencyKey: `comp-review-${targetApp.id}-${decision}-${Date.now()}`,
+    });
+  }
+
+  return {
+    task,
+    selectedApplication: updatedApp,
+    decision,
+    unselectedCount: 0,
+  };
+}
+
 /**
  * Generates a clean URL slug from title
  */
@@ -323,6 +511,29 @@ export function slugify(str: string): string {
     .trim()
     .replace(/\s+/g, "-")
     .replace(/-+/g, "-");
+}
+
+async function getTaskConfigInTx(
+  tx: TxClient,
+  taskId: string,
+): Promise<TaskExtendedConfig> {
+  try {
+    const row = await tx.systemProbe.findUnique({
+      where: { id: TASK_CONFIG_PROBE_ID },
+    });
+    if (!row?.label) return { ...DEFAULT_SINGLE_WINNER_CONFIG };
+    const parsed = JSON.parse(row.label);
+    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+      return { ...DEFAULT_SINGLE_WINNER_CONFIG };
+    }
+    const rawCfg = (parsed as Record<string, unknown>)[taskId];
+    if (rawCfg && typeof rawCfg === "object" && !Array.isArray(rawCfg)) {
+      return normalizeTaskConfig(rawCfg as Partial<TaskExtendedConfig>);
+    }
+    return { ...DEFAULT_SINGLE_WINNER_CONFIG };
+  } catch {
+    return { ...DEFAULT_SINGLE_WINNER_CONFIG };
+  }
 }
 
 export interface VerifyOtpResult {
@@ -357,6 +568,9 @@ export async function verifyTaskApplicationEmailOtp(
       task: true,
       submitter: {
         include: { lookupCredential: true },
+      },
+      history: {
+        orderBy: { createdAt: "desc" },
       },
     },
   });
@@ -494,6 +708,10 @@ export async function verifyTaskApplicationEmailOtp(
     ? `${appUrl}/tra-cuu/${rawLookupToken}`
     : `${appUrl}/tra-cuu`;
 
+  const taskConfig = await getTaskConfigInTx(tx, taskId);
+  const isCompetitionScreening = taskConfig.mode === "COMPETITION_SCREENING";
+  const submissionMeta = extractSubmissionMetaFromHistory(app.history);
+
   await enqueueEmailJob(tx, {
     type: EmailJobType.TASK_APPLICATION_SUBMITTED,
     recipient: updatedApp.submitter.email,
@@ -503,13 +721,18 @@ export async function verifyTaskApplicationEmailOtp(
       orderingOrganization: updatedApp.task.orderingOrganization,
       applicationId: updatedApp.id,
       lookupUrl,
+      isCompetitionScreening,
+      initiativeTitle: submissionMeta.initiativeTitle || "",
+      selectedTrack: submissionMeta.selectedTrack || "",
     },
     idempotencyKey: `task-app-submit-${updatedApp.id}`,
   });
 
   return {
     application: updatedApp,
-    message: "Xác thực email thành công! Hồ sơ đăng ký nhiệm vụ đã được gửi tới Ban tổ chức.",
+    message: isCompetitionScreening
+      ? "Xác thực email thành công! Đề tài dự thi của bạn đã được ghi nhận vào vòng sơ tuyển cấp Trường."
+      : "Xác thực email thành công! Hồ sơ đăng ký nhiệm vụ đã được gửi tới Ban tổ chức.",
     lookupToken: rawLookupToken,
     lookupUrl,
   };
@@ -539,6 +762,7 @@ export async function resendTaskApplicationOtp(
     include: {
       task: true,
       submitter: true,
+      history: { orderBy: { createdAt: "desc" } },
     },
   });
 
@@ -599,6 +823,9 @@ export async function resendTaskApplicationOtp(
     },
   });
 
+  const taskConfig = await getTaskConfigInTx(tx, taskId);
+  const submissionMeta = extractSubmissionMetaFromHistory(app.history);
+
   // 7. Enqueue VERIFY_TASK_APPLICATION email to leader email
   await enqueueEmailJob(tx, {
     type: EmailJobType.VERIFY_TASK_APPLICATION,
@@ -609,6 +836,8 @@ export async function resendTaskApplicationOtp(
       otp, // strictly for email rendering in queue, never logged
       applicationId: app.id,
       expiresMinutes: 10,
+      isCompetitionScreening: taskConfig.mode === "COMPETITION_SCREENING",
+      initiativeTitle: submissionMeta.initiativeTitle || "",
     },
     idempotencyKey: `verify-task-app-${newVerification.id}`,
   });

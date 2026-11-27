@@ -2,7 +2,6 @@ import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import {
   authenticateLeaderByLookupToken,
-  checkAndLockRepresentativeLimit,
   validateAllowedFieldsEnforcement,
 } from "@/lib/domain/profile-service";
 import { profileSubmitSchema } from "@/lib/validation/profile-schema";
@@ -117,13 +116,8 @@ export async function POST(
       );
     }
 
-    const leaderMember = members.find((m) => m.isLeader)!;
-    const leaderStudentCode = leaderMember.studentCode || authContext.submitter.studentCode;
-
-    // 5. Atomic Transaction with Concurrency Advisory Lock on Representative Limit
+    // 5. Atomic Transaction
     const updatedProfile = await db.$transaction(async (tx) => {
-      // Concurrency lock and representative limit check
-      await checkAndLockRepresentativeLimit(tx, leaderStudentCode, ideaId);
 
       // Update Idea official title directly in DB if changed
       const titleChanged = nextTitle !== authContext.idea.title.trim();

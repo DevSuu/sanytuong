@@ -3,6 +3,7 @@ import Image from "next/image";
 import { ArrowRight, Bot, CarFront, Leaf } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useAppNavigation } from "@/context/navigation-context";
+import { TaskExtendedConfig } from "@/lib/domain/task-config-types";
 
 export interface TaskCardItem {
   slug: string;
@@ -14,6 +15,7 @@ export interface TaskCardItem {
   icon?: "car" | "leaf" | "bot" | string;
   reward?: string | null;
   orderingOrganization?: string | null;
+  taskConfig?: TaskExtendedConfig;
 }
 
 function inferIcon(category?: string | null, icon?: string): "car" | "leaf" | "bot" {
@@ -34,6 +36,7 @@ export function TaskCard({ task }: { task: TaskCardItem }) {
   const Icon =
     iconKind === "car" ? CarFront : iconKind === "leaf" ? Leaf : Bot;
   const imgSrc = task.imageUrl || task.image || "/images/robot.webp";
+  const isComp = task.taskConfig?.mode === "COMPETITION_SCREENING";
 
   return (
     <article className="task-card">
@@ -51,13 +54,19 @@ export function TaskCard({ task }: { task: TaskCardItem }) {
             <span>
               <Icon size={17} />
             </span>
-            {task.category || task.orderingOrganization || "Nhiệm vụ đặt hàng"}
+            {isComp
+              ? `🏆 Sơ tuyển · ${task.category || task.orderingOrganization || "Cuộc thi"}`
+              : task.category || task.orderingOrganization || "Nhiệm vụ đặt hàng"}
           </div>
           <h3>{task.title}</h3>
           <p>{task.description}</p>
           <span className="status-badge">
             <span />
-            {task.reward ? `Tài trợ: ${task.reward}` : "Nhiệm vụ tiêu biểu"}
+            {task.reward
+              ? `Tài trợ: ${task.reward}`
+              : isComp
+              ? "Sơ tuyển Cuộc thi cấp Trường"
+              : "Nhiệm vụ tiêu biểu"}
           </span>
         </div>
       </div>
@@ -67,7 +76,7 @@ export function TaskCard({ task }: { task: TaskCardItem }) {
         className="card-button"
         onClick={() => goToTaskDetail(task.slug)}
       >
-        Xem nhiệm vụ <ArrowRight />
+        {isComp ? "Xem & Dự thi" : "Xem nhiệm vụ"} <ArrowRight />
       </Button>
     </article>
   );

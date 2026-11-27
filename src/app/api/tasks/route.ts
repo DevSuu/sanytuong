@@ -2,6 +2,10 @@ import { NextRequest, NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { TaskStatus, Prisma } from "@/generated/prisma/client";
 import { getTaskImageMap, resolvePublicTaskImageUrl } from "@/lib/domain/task-image-service";
+import {
+  getTaskConfigMap,
+  DEFAULT_SINGLE_WINNER_CONFIG,
+} from "@/lib/domain/task-config-service";
 
 export const dynamic = "force-dynamic";
 
@@ -49,7 +53,7 @@ export async function GET(req: NextRequest) {
       ];
     }
 
-    const [tasks, imageMap] = await Promise.all([
+    const [tasks, imageMap, configMap] = await Promise.all([
       db.task.findMany({
         where,
         orderBy: [{ createdAt: "desc" }],
@@ -77,6 +81,7 @@ export async function GET(req: NextRequest) {
         },
       }),
       getTaskImageMap(),
+      getTaskConfigMap(),
     ]);
 
     return NextResponse.json(
@@ -86,6 +91,7 @@ export async function GET(req: NextRequest) {
           ...t,
           imageUrl: resolvePublicTaskImageUrl(t, imageMap),
           submittedCount: _count.applications,
+          taskConfig: configMap[t.id] || DEFAULT_SINGLE_WINNER_CONFIG,
         })),
       },
       {

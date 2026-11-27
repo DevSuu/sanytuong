@@ -4,11 +4,14 @@ import {
   hasSubmittedPosterInHistory,
   extractPosterDriveMetadata,
 } from "@/lib/google-drive/poster-drive-service";
+import { APPLICATION_STATUS_BADGES } from "@/lib/domain/task-state-machine";
 import {
-  APPLICATION_STATUS_LABELS,
-  APPLICATION_STATUS_BADGES,
-} from "@/lib/domain/task-state-machine";
-import { AlertCircle, Clock, FileText, Briefcase, Building2, Users } from "lucide-react";
+  getTaskConfigMap,
+  DEFAULT_SINGLE_WINNER_CONFIG,
+  extractSubmissionMetaFromHistory,
+  getApplicationStatusLabel,
+} from "@/lib/domain/task-config-service";
+import { AlertCircle, Clock, FileText, Briefcase, Building2, Users, ExternalLink, Trophy } from "lucide-react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { LookupIdeasWorkspace, LookupWorkspaceIdeaItem } from "@/components/lookup-ideas-workspace";
@@ -36,39 +39,42 @@ export default async function PermanentLookupPage({
   const tokenH = hashToken(token.trim());
   const db = getDb();
 
-  const credential = await db.lookupCredential.findUnique({
-    where: { tokenHash: tokenH },
-    include: {
-      submitter: {
-        include: {
-          ideas: {
-            orderBy: { createdAt: "desc" },
-            include: {
-              statusHistory: {
-                orderBy: { createdAt: "desc" },
-                take: 10,
-              },
-              projectProfile: {
-                include: {
-                  members: { orderBy: { orderIndex: "asc" } },
-                  editRequests: { orderBy: { createdAt: "desc" } },
-                  history: { orderBy: { createdAt: "desc" } },
+  const [credential, taskConfigMap] = await Promise.all([
+    db.lookupCredential.findUnique({
+      where: { tokenHash: tokenH },
+      include: {
+        submitter: {
+          include: {
+            ideas: {
+              orderBy: { createdAt: "desc" },
+              include: {
+                statusHistory: {
+                  orderBy: { createdAt: "desc" },
+                  take: 10,
+                },
+                projectProfile: {
+                  include: {
+                    members: { orderBy: { orderIndex: "asc" } },
+                    editRequests: { orderBy: { createdAt: "desc" } },
+                    history: { orderBy: { createdAt: "desc" } },
+                  },
                 },
               },
             },
-          },
-          taskApplications: {
-            orderBy: { createdAt: "desc" },
-            include: {
-              task: true,
-              members: { orderBy: { orderIndex: "asc" } },
-              history: { orderBy: { createdAt: "desc" } },
+            taskApplications: {
+              orderBy: { createdAt: "desc" },
+              include: {
+                task: true,
+                members: { orderBy: { orderIndex: "asc" } },
+                history: { orderBy: { createdAt: "desc" } },
+              },
             },
           },
         },
       },
-    },
-  });
+    }),
+    getTaskConfigMap(),
+  ]);
 
   if (!credential || credential.revokedAt) {
     return (
@@ -262,6 +268,10 @@ export default async function PermanentLookupPage({
           <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
             {taskApplications.map((app) => {
               const appBadge = APPLICATION_STATUS_BADGES[app.status];
+              const cfg = taskConfigMap[app.taskId] || DEFAULT_SINGLE_WINNER_CONFIG;
+              const isComp = cfg.mode === "COMPETITION_SCREENING";
+              const meta = extractSubmissionMetaFromHistory(app.history);
+
               return (
                 <div
                   key={app.id}
@@ -285,19 +295,35 @@ export default async function PermanentLookupPage({
                     }}
                   >
                     <div>
-                      <span
-                        style={{
-                          display: "inline-flex",
-                          alignItems: "center",
-                          gap: 6,
-                          fontSize: 12,
-                          color: "var(--muted)",
-                          marginBottom: 6,
-                        }}
-                      >
-                        <Building2 size={13} />
-                        {app.task.orderingOrganization}
-                      </span>
+                      <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 6 }}>
+                        {isComp && (
+                          <span
+                            style={{
+                              padding: "2px 8px",
+                              borderRadius: 999,
+                              fontSize: 10,
+                              fontWeight: 700,
+                              background: "rgba(2, 132, 199, 0.12)",
+                              color: "#0284c7",
+                              border: "1px solid rgba(2, 132, 199, 0.25)",
+                            }}
+                          >
+                            🏆 Sơ tuyển Cuộc thi
+                          </span>
+                        )}
+                        <span
+                          style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: 6,
+                            fontSize: 12,
+                            color: "var(--muted)",
+                          }}
+                        >
+                          <Building2 size={13} />
+                          {app.task.orderingOrganization}
+                        </span>
+                      </div>
                       <h3 style={{ fontSize: 17, fontWeight: 700, margin: 0 }}>
                         <Link
                           href={`/nhiem-vu/${app.task.slug}`}
@@ -320,21 +346,46 @@ export default async function PermanentLookupPage({
                         border: `1px solid ${appBadge.border}`,
                       }}
                     >
-                      {APPLICATION_STATUS_LABELS[app.status]}
+                      {getApplicationStatusLabel(app.status, cfg.mode)}
                     </span>
                   </div>
+
+                  {meta.initiativeTitle && (
+                    <p style={{ fontSize: 14, fontWeight: 700, color: "#0369a1", margin: "4px 0", overflowWrap: "anywhere" }}>
+                      Tên sáng kiến / đề tài: {meta.initiativeTitle}
+                    </p>
+                  )}
+                  {meta.selectedTrack && (
+                    <p style={{ fontSize: 12, color: "var(--muted)", margin: "0 0 8px 0" }}>
+                      Chủ đề / Hạng mục: <strong>{meta.selectedTrack}</strong>
+                    </p>
+                  )}
 
                   <p
                     style={{
                       fontSize: 13,
                       color: "var(--muted)",
                       lineHeight: 1.5,
-                      margin: "8px 0 14px 0",
+                      margin: "8px 0 12px 0",
                       overflowWrap: "anywhere",
+                      whiteSpace: "pre-wrap",
                     }}
                   >
-                    <strong>Đề xuất giải pháp:</strong> {app.proposal}
+                    <strong>{isComp ? "Thuyết minh sáng kiến:" : "Đề xuất giải pháp:"}</strong> {app.proposal}
                   </p>
+
+                  {meta.attachmentUrl && (
+                    <div style={{ marginBottom: 12, fontSize: 13 }}>
+                      <a
+                        href={meta.attachmentUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        style={{ color: "#0284c7", fontWeight: 600, display: "inline-flex", alignItems: "center", gap: 5, textDecoration: "underline" }}
+                      >
+                        <ExternalLink size={14} /> Tài liệu thuyết minh / Video đính kèm
+                      </a>
+                    </div>
+                  )}
 
                   {app.adminFeedback && (
                     <div
@@ -348,9 +399,43 @@ export default async function PermanentLookupPage({
                             : "rgba(107, 114, 128, 0.08)",
                         border: `1px solid ${appBadge.border}`,
                         fontSize: 13,
+                        overflowWrap: "anywhere",
                       }}
                     >
                       <strong>Phản hồi từ Ban tổ chức:</strong> {app.adminFeedback}
+                    </div>
+                  )}
+
+                  {isComp && app.status === "SELECTED" && (cfg.submissionGuide || cfg.externalUrl) && (
+                    <div
+                      style={{
+                        margin: "12px 0",
+                        padding: "12px 14px",
+                        borderRadius: "8px",
+                        background: "rgba(22, 163, 74, 0.08)",
+                        border: "1px solid rgba(22, 163, 74, 0.25)",
+                        color: "#166534",
+                        fontSize: 13,
+                      }}
+                    >
+                      <div style={{ fontWeight: 700, display: "flex", alignItems: "center", gap: 6, marginBottom: 4 }}>
+                        <Trophy size={15} /> Hướng dẫn nộp bài chính thức (Đạt sơ tuyển)
+                      </div>
+                      {cfg.submissionGuide && (
+                        <p style={{ margin: "0 0 8px 0", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>
+                          {cfg.submissionGuide}
+                        </p>
+                      )}
+                      {cfg.externalUrl && (
+                        <a
+                          href={cfg.externalUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          style={{ color: "#15803d", fontWeight: 700, display: "inline-flex", alignItems: "center", gap: 5, textDecoration: "underline" }}
+                        >
+                          <ExternalLink size={14} /> Mở Cổng Cuộc thi chính thức
+                        </a>
+                      )}
                     </div>
                   )}
 

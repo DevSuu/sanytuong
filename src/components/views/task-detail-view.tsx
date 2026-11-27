@@ -11,17 +11,28 @@ import {
   FileText,
   Users,
   Send,
+  Trophy,
+  ExternalLink,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useAppNavigation } from "@/context/navigation-context";
 import {
   TASK_STATUS_LABELS,
   TASK_STATUS_BADGES,
-  APPLICATION_STATUS_LABELS,
   APPLICATION_STATUS_BADGES,
   TaskStatus,
   TaskApplicationStatus,
 } from "@/lib/domain/task-state-machine";
+import {
+  TaskExtendedConfig,
+  TaskSubmissionMeta,
+  DEFAULT_SINGLE_WINNER_CONFIG,
+  getApplicationStatusLabel,
+} from "@/lib/domain/task-config-types";
+import {
+  formatVietnamDate,
+  isVietnamDeadlinePassed,
+} from "@/lib/google-drive/poster-file-utils";
 import { TaskApplicationModal } from "@/components/task-application-modal";
 import Link from "next/link";
 
@@ -38,6 +49,7 @@ interface TaskDetailData {
   executionDeadline?: string | null;
   status: TaskStatus;
   submittedCount: number;
+  taskConfig?: TaskExtendedConfig;
 }
 
 interface ApplicationMemberView {
@@ -57,6 +69,8 @@ interface MyApplicationView {
   taskId: string;
   proposal: string;
   status: TaskApplicationStatus;
+  adminFeedback?: string | null;
+  submissionMeta?: TaskSubmissionMeta;
   submittedAt?: string | null;
   createdAt: string;
   updatedAt: string;
@@ -179,9 +193,10 @@ export function TaskDetailView({ slug }: { slug: string }) {
     );
   }
 
-  const isDeadlinePassed =
-    task.applicationDeadline && new Date() > new Date(task.applicationDeadline);
+  const isDeadlinePassed = isVietnamDeadlinePassed(task.applicationDeadline);
   const isOpenForApply = task.status === "OPEN" && !isDeadlinePassed;
+  const taskConfig = task.taskConfig || DEFAULT_SINGLE_WINNER_CONFIG;
+  const isComp = taskConfig.mode === "COMPETITION_SCREENING";
   const statusBadge = TASK_STATUS_BADGES[task.status] || {
     bg: "#f1f5f9",
     color: "#334155",
@@ -197,6 +212,21 @@ export function TaskDetailView({ slug }: { slug: string }) {
       {/* HEADER SECTION */}
       <div style={{ marginTop: 16, marginBottom: 24 }}>
         <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", marginBottom: 8 }}>
+          {isComp && (
+            <span
+              style={{
+                padding: "4px 12px",
+                borderRadius: 999,
+                fontSize: 12,
+                fontWeight: 700,
+                background: "rgba(2, 132, 199, 0.12)",
+                color: "#0284c7",
+                border: "1px solid rgba(2, 132, 199, 0.25)",
+              }}
+            >
+              🏆 Sơ tuyển Cuộc thi
+            </span>
+          )}
           <span
             style={{
               padding: "4px 12px",
@@ -225,7 +255,7 @@ export function TaskDetailView({ slug }: { slug: string }) {
             </span>
           )}
           <span style={{ fontSize: 13, color: "var(--muted)" }}>
-            · {task.submittedCount} nhóm đã đăng ký
+            · {task.submittedCount} {isComp ? "đề tài" : "nhóm"} đã đăng ký
           </span>
         </div>
 
@@ -233,9 +263,37 @@ export function TaskDetailView({ slug }: { slug: string }) {
           {task.title}
         </h1>
 
-        <div style={{ display: "flex", alignItems: "center", gap: 8, color: "var(--muted)", fontSize: 14, flexWrap: "wrap" }}>
-          <Building2 size={16} style={{ flexShrink: 0 }} />
-          <span>Đơn vị đặt hàng: <strong>{task.orderingOrganization}</strong></span>
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, color: "var(--muted)", fontSize: 14, flexWrap: "wrap" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            <Building2 size={16} style={{ flexShrink: 0 }} />
+            <span>
+              {isComp ? "Đơn vị tổ chức / Phát động:" : "Đơn vị đặt hàng:"}{" "}
+              <strong>{task.orderingOrganization}</strong>
+            </span>
+          </div>
+
+          {isComp && taskConfig.externalUrl && (
+            <a
+              href={taskConfig.externalUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="button button-outline"
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 6,
+                fontSize: 13,
+                padding: "6px 12px",
+                borderRadius: 8,
+                border: "1px solid rgba(2, 132, 199, 0.35)",
+                color: "#0284c7",
+                textDecoration: "none",
+                fontWeight: 600,
+              }}
+            >
+              <ExternalLink size={14} /> Xem thể lệ / Website Cuộc thi chính thức
+            </a>
+          )}
         </div>
       </div>
 
@@ -287,7 +345,9 @@ export function TaskDetailView({ slug }: { slug: string }) {
             <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
               <FileText size={18} style={{ color: "var(--brand-orange)" }} />
               <h3 style={{ fontSize: 16, fontWeight: 700, margin: 0 }}>
-                Hồ sơ đăng ký của nhóm bạn
+                {isComp && taskConfig.allowIndividual
+                  ? "Hồ sơ dự thi của bạn"
+                  : "Hồ sơ đăng ký của nhóm bạn"}
               </h3>
             </div>
             <span
@@ -311,15 +371,108 @@ export function TaskDetailView({ slug }: { slug: string }) {
                 }`,
               }}
             >
-              {APPLICATION_STATUS_LABELS[
-                myApplication.status as TaskApplicationStatus
-              ] || myApplication.status}
+              {getApplicationStatusLabel(myApplication.status, taskConfig.mode)}
             </span>
           </div>
 
-          <p style={{ fontSize: 13, color: "var(--muted)", margin: "10px 0 14px 0", lineHeight: 1.5, overflowWrap: "anywhere" }}>
-            <strong>Đề xuất giải pháp:</strong> {myApplication.proposal}
+          {myApplication.submissionMeta?.initiativeTitle && (
+            <p style={{ fontSize: 14, margin: "12px 0 4px 0", fontWeight: 700, color: "#0369a1", overflowWrap: "anywhere" }}>
+              Tên sáng kiến / đề tài: {myApplication.submissionMeta.initiativeTitle}
+            </p>
+          )}
+          {myApplication.submissionMeta?.selectedTrack && (
+            <p style={{ fontSize: 12, margin: "0 0 8px 0", color: "var(--muted)" }}>
+              Chủ đề / Hạng mục dự thi: <strong>{myApplication.submissionMeta.selectedTrack}</strong>
+            </p>
+          )}
+
+          <p style={{ fontSize: 13, color: "var(--muted)", margin: "10px 0 12px 0", lineHeight: 1.5, overflowWrap: "anywhere", whiteSpace: "pre-wrap" }}>
+            <strong>{isComp ? "Thuyết minh ý tưởng & Giải pháp:" : "Đề xuất giải pháp:"}</strong> {myApplication.proposal}
           </p>
+
+          {myApplication.submissionMeta?.attachmentUrl && (
+            <div style={{ marginBottom: 12, fontSize: 13 }}>
+              <a
+                href={myApplication.submissionMeta.attachmentUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                style={{ color: "#0284c7", fontWeight: 600, display: "inline-flex", alignItems: "center", gap: 5, textDecoration: "underline" }}
+              >
+                <ExternalLink size={14} /> Xem tài liệu thuyết minh / Video đính kèm
+              </a>
+            </div>
+          )}
+
+          {(myApplication.status === "PENDING_VERIFICATION" ||
+            myApplication.status === "DRAFT") && (
+            <div
+              style={{
+                padding: "10px 14px",
+                borderRadius: 8,
+                marginTop: 12,
+                marginBottom: 12,
+                fontSize: 13,
+                background: "rgba(245, 158, 11, 0.1)",
+                border: "1px solid rgba(245, 158, 11, 0.3)",
+                color: "#b45309",
+              }}
+            >
+              ⚠️ Hồ sơ chưa hoàn tất xác thực OTP nên chưa được tính là nộp chính thức. Vui lòng nhấn{" "}
+              <strong>Chỉnh sửa / Xác thực OTP</strong> bên dưới để nhận mã OTP 6 số qua email.
+            </div>
+          )}
+
+          {myApplication.adminFeedback && (
+            <div
+              style={{
+                padding: "10px 14px",
+                borderRadius: 8,
+                marginBottom: 14,
+                fontSize: 13,
+                background:
+                  myApplication.status === "SELECTED"
+                    ? "rgba(22, 163, 74, 0.08)"
+                    : "rgba(100, 116, 139, 0.08)",
+                border:
+                  myApplication.status === "SELECTED"
+                    ? "1px solid rgba(22, 163, 74, 0.25)"
+                    : "1px solid rgba(100, 116, 139, 0.2)",
+                overflowWrap: "anywhere",
+              }}
+            >
+              <strong>Phản hồi từ Hội đồng / Ban tổ chức:</strong> {myApplication.adminFeedback}
+            </div>
+          )}
+
+          {isComp && myApplication.status === "SELECTED" && (
+            <div
+              style={{
+                padding: "14px 16px",
+                borderRadius: 10,
+                marginBottom: 14,
+                background: "rgba(22, 163, 74, 0.1)",
+                border: "1px solid rgba(22, 163, 74, 0.3)",
+                color: "#166534",
+                fontSize: 13,
+              }}
+            >
+              <div style={{ fontWeight: 700, display: "flex", alignItems: "center", gap: 6, marginBottom: 6 }}>
+                <Trophy size={16} /> Chúc mừng! Đề tài của bạn đã đạt vòng sơ tuyển cấp Trường để tham dự cuộc thi chính thức!
+              </div>
+              {taskConfig.submissionGuide && (
+                <p style={{ margin: "0 0 10px 0", whiteSpace: "pre-wrap", overflowWrap: "anywhere", lineHeight: 1.5 }}>
+                  <strong>Hướng dẫn bước tiếp theo:</strong> {taskConfig.submissionGuide}
+                </p>
+              )}
+              {taskConfig.externalUrl && (
+                <Button asChild size="sm" style={{ background: "#16a34a", color: "#fff" }}>
+                  <a href={taskConfig.externalUrl} target="_blank" rel="noopener noreferrer">
+                    <ExternalLink size={14} /> Nộp bài lên Cổng Cuộc thi chính thức
+                  </a>
+                </Button>
+              )}
+            </div>
+          )}
 
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
             <span style={{ fontSize: 12, color: "var(--muted)", display: "flex", alignItems: "center", gap: 6 }}>
@@ -331,7 +484,10 @@ export function TaskDetailView({ slug }: { slug: string }) {
 
             {task.status === "OPEN" && myApplication.status !== "SELECTED" && (
               <Button size="sm" variant="outline" onClick={() => setIsModalOpen(true)}>
-                Chỉnh sửa đơn đăng ký
+                {myApplication.status === "PENDING_VERIFICATION" ||
+                myApplication.status === "DRAFT"
+                  ? "Tiếp tục & Xác thực OTP"
+                  : "Chỉnh sửa đơn đăng ký"}
               </Button>
             )}
           </div>
@@ -354,7 +510,7 @@ export function TaskDetailView({ slug }: { slug: string }) {
           {task.requirements && (
             <div style={{ marginBottom: 28 }}>
               <h3 style={{ fontSize: 18, fontWeight: 700, marginBottom: 10 }}>
-                Yêu cầu kỹ thuật & Kết quả mong đợi
+                {isComp ? "Thể lệ & Yêu cầu hồ sơ dự thi" : "Yêu cầu kỹ thuật & Kết quả mong đợi"}
               </h3>
               <p style={{ fontSize: 14, lineHeight: 1.7, color: "var(--muted)", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>
                 {task.requirements}
@@ -362,16 +518,70 @@ export function TaskDetailView({ slug }: { slug: string }) {
             </div>
           )}
 
+          {isComp && taskConfig.tracks.length > 0 && (
+            <div style={{ marginBottom: 28 }}>
+              <h3 style={{ fontSize: 17, fontWeight: 700, marginBottom: 10 }}>
+                Chủ đề / Hạng mục dự thi ({taskConfig.tracks.length})
+              </h3>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+                {taskConfig.tracks.map((tr) => (
+                  <span
+                    key={tr}
+                    style={{
+                      padding: "6px 12px",
+                      borderRadius: 8,
+                      fontSize: 13,
+                      fontWeight: 600,
+                      background: "rgba(2, 132, 199, 0.08)",
+                      color: "#0369a1",
+                      border: "1px solid rgba(2, 132, 199, 0.25)",
+                    }}
+                  >
+                    {tr}
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
+
           {/* CTA SECTION */}
           <div style={{ marginTop: 32, padding: "clamp(16px, 4vw, 24px)", borderRadius: 12, background: "rgba(0,0,0,0.02)", border: "1px solid var(--border)" }}>
-            {isOpenForApply ? (
+            {myApplication?.status === "SELECTED" ? (
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 16 }}>
+                <div style={{ minWidth: 0, flex: "1 1 220px" }}>
+                  <h4 style={{ margin: "0 0 4px 0", fontSize: 16, fontWeight: 700, color: "#15803d" }}>
+                    {isComp
+                      ? "Đề tài của bạn đã đạt vòng sơ tuyển cấp Trường!"
+                      : "Hồ sơ của nhóm bạn đã được Ban tổ chức lựa chọn!"}
+                  </h4>
+                  <p style={{ margin: 0, fontSize: 13, color: "var(--muted)" }}>
+                    {isComp
+                      ? "Vui lòng làm theo hướng dẫn ở khung hồ sơ phía trên để gửi bài lên cổng Cuộc thi chính thức."
+                      : "Ban tổ chức sẽ sớm liên hệ kết nối nhóm triển khai giải pháp."}
+                  </p>
+                </div>
+                {isComp && taskConfig.externalUrl && (
+                  <Button asChild style={{ background: "#16a34a", color: "#fff", fontWeight: 700 }}>
+                    <a href={taskConfig.externalUrl} target="_blank" rel="noopener noreferrer">
+                      <ExternalLink size={15} /> Mở Cổng Cuộc thi chính thức
+                    </a>
+                  </Button>
+                )}
+              </div>
+            ) : isOpenForApply ? (
               <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 16 }}>
                 <div style={{ minWidth: 0, flex: "1 1 220px" }}>
                   <h4 style={{ margin: "0 0 4px 0", fontSize: 16, fontWeight: 700 }}>
-                    Sẵn sàng giải quyết bài toán này?
+                    {isComp
+                      ? "Sẵn sàng gửi sáng kiến tham gia vòng sơ tuyển UTT?"
+                      : "Sẵn sàng giải quyết bài toán này?"}
                   </h4>
                   <p style={{ margin: 0, fontSize: 13, color: "var(--muted)" }}>
-                    Đăng ký nhóm sinh viên và giảng viên hướng dẫn để nhận nhiệm vụ.
+                    {isComp
+                      ? taskConfig.allowIndividual
+                        ? "Gửi bài dự thi theo hình thức Cá nhân hoặc Nhóm sinh viên để được Hội đồng đánh giá & chọn cử đi thi."
+                        : "Đăng ký nhóm sinh viên gửi sáng kiến tham gia vòng sơ tuyển cấp Trường."
+                      : "Đăng ký nhóm sinh viên và giảng viên hướng dẫn để nhận nhiệm vụ."}
                   </p>
                 </div>
                 <Button
@@ -379,7 +589,11 @@ export function TaskDetailView({ slug }: { slug: string }) {
                   style={{ background: "var(--brand-orange)", color: "#fff", fontWeight: 700, padding: "10px 24px" }}
                 >
                   <Send size={16} />{" "}
-                  {myApplication ? "Cập nhật hồ sơ đăng ký" : "Đăng ký thực hiện"}
+                  {myApplication
+                    ? "Cập nhật hồ sơ & Xác thực OTP"
+                    : isComp
+                    ? "Nộp bài sơ tuyển"
+                    : "Đăng ký thực hiện"}
                 </Button>
               </div>
             ) : (
@@ -410,13 +624,13 @@ export function TaskDetailView({ slug }: { slug: string }) {
             }}
           >
             <h4 style={{ fontSize: 15, fontWeight: 700, margin: "0 0 16px 0", color: "var(--brand-orange)" }}>
-              THÔNG TIN ĐẶT HÀNG
+              {isComp ? "THÔNG TIN CUỘC THI" : "THÔNG TIN ĐẶT HÀNG"}
             </h4>
 
             <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
               <div>
                 <span style={{ fontSize: 12, color: "var(--muted)", textTransform: "uppercase", fontWeight: 600 }}>
-                  Đơn vị đặt hàng
+                  {isComp ? "Đơn vị tổ chức / Phát động" : "Đơn vị đặt hàng"}
                 </span>
                 <p style={{ fontSize: 14, fontWeight: 700, margin: "2px 0 0 0" }}>
                   {task.orderingOrganization}
@@ -442,11 +656,7 @@ export function TaskDetailView({ slug }: { slug: string }) {
                   </span>
                   <p style={{ fontSize: 14, fontWeight: 600, margin: "2px 0 0 0", display: "flex", alignItems: "center", gap: 6 }}>
                     <Calendar size={15} style={{ color: "var(--brand-orange)" }} />
-                    {new Date(task.applicationDeadline).toLocaleDateString("vi-VN", {
-                      day: "2-digit",
-                      month: "2-digit",
-                      year: "numeric",
-                    })}
+                    Hết ngày {formatVietnamDate(task.applicationDeadline)} (23:59)
                   </p>
                 </div>
               )}
@@ -458,11 +668,7 @@ export function TaskDetailView({ slug }: { slug: string }) {
                   </span>
                   <p style={{ fontSize: 14, fontWeight: 600, margin: "2px 0 0 0", display: "flex", alignItems: "center", gap: 6 }}>
                     <Clock size={15} style={{ color: "#0ea5e9" }} />
-                    {new Date(task.executionDeadline).toLocaleDateString("vi-VN", {
-                      day: "2-digit",
-                      month: "2-digit",
-                      year: "numeric",
-                    })}
+                    {formatVietnamDate(task.executionDeadline)}
                   </p>
                 </div>
               )}
@@ -472,7 +678,23 @@ export function TaskDetailView({ slug }: { slug: string }) {
                   Quy định đội ngũ
                 </span>
                 <p style={{ fontSize: 13, color: "var(--muted)", margin: "4px 0 0 0", lineHeight: 1.5 }}>
-                  Mỗi nhóm từ <strong>2 đến 10 người</strong>, bắt buộc có ít nhất <strong>1 Sinh viên (Trưởng nhóm)</strong> và ít nhất <strong>1 Giảng viên hướng dẫn (GVHD)</strong>.
+                  {taskConfig.allowIndividual && !taskConfig.requireAdvisor ? (
+                    <>
+                      Đăng ký <strong>Cá nhân (1 sinh viên)</strong> hoặc <strong>Nhóm tối đa 10 thành viên</strong>. Giảng viên hướng dẫn (GVHD) là <strong>tùy chọn (khuyến khích)</strong>.
+                    </>
+                  ) : taskConfig.allowIndividual && taskConfig.requireAdvisor ? (
+                    <>
+                      Đăng ký <strong>1 đến 10 thành viên</strong>, trong đó bắt buộc có ít nhất <strong>1 Giảng viên hướng dẫn (GVHD)</strong>.
+                    </>
+                  ) : !taskConfig.allowIndividual && !taskConfig.requireAdvisor ? (
+                    <>
+                      Mỗi nhóm từ <strong>2 đến 10 sinh viên</strong> (Giảng viên hướng dẫn tùy chọn).
+                    </>
+                  ) : (
+                    <>
+                      Mỗi nhóm từ <strong>2 đến 10 người</strong>, bắt buộc có ít nhất <strong>1 Sinh viên (Trưởng nhóm)</strong> và ít nhất <strong>1 Giảng viên hướng dẫn (GVHD)</strong>.
+                    </>
+                  )}
                 </p>
               </div>
             </div>
@@ -482,6 +704,7 @@ export function TaskDetailView({ slug }: { slug: string }) {
 
       {/* MODAL FORM */}
       <TaskApplicationModal
+        key={`${task.id}-${myApplication?.id || "new"}-${isModalOpen ? "open" : "closed"}`}
         isOpen={isModalOpen}
         onClose={() => setIsModalOpen(false)}
         task={task}

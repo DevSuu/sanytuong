@@ -21,6 +21,13 @@ import { MemberInputDto } from "@/lib/domain/profile-state-machine";
 import { triggerGoogleSheetsAutoSync } from "@/lib/google-sheets/sync-service";
 import { enqueueEmailJob, processPendingEmailJobs } from "@/lib/email/queue";
 import { checkTargetRateLimit } from "@/lib/security/rate-limiter";
+import {
+  getTaskConfig,
+  buildSubmissionMetaPayload,
+  normalizeHttpUrl,
+  isValidOptionalHttpUrl,
+} from "@/lib/domain/task-config-service";
+import { isVietnamDeadlinePassed } from "@/lib/google-drive/poster-file-utils";
 
 export const dynamic = "force-dynamic";
 
@@ -48,6 +55,9 @@ export async function POST(
 
     const {
       proposal,
+      initiativeTitle,
+      selectedTrack,
+      attachmentUrl,
       fullName,
       studentCode,
       className,
@@ -57,6 +67,15 @@ export async function POST(
       members,
       lookupToken,
     } = parsed.data;
+
+    if (attachmentUrl && !isValidOptionalHttpUrl(attachmentUrl)) {
+      return NextResponse.json(
+        { error: "Đường dẫn tài liệu / Video đính kèm không đúng định dạng URL." },
+        { status: 400 }
+      );
+    }
+
+    const normalizedAttachmentUrl = normalizeHttpUrl(attachmentUrl);
 
     const db = getDb();
 
@@ -82,12 +101,30 @@ export async function POST(
       );
     }
 
-    // 3. Verify Server-side applicationDeadline
-    if (task.applicationDeadline && new Date() > new Date(task.applicationDeadline)) {
+    // 3. Verify Server-side applicationDeadline (until 23:59:59+07:00 of the deadline date)
+    if (isVietnamDeadlinePassed(task.applicationDeadline)) {
       return NextResponse.json(
         { error: "Đã hết thời hạn đăng ký thực hiện nhiệm vụ này." },
         { status: 400 }
       );
+    }
+
+    const taskConfig = await getTaskConfig(task.id);
+    const isCompetitionScreening = taskConfig.mode === "COMPETITION_SCREENING";
+
+    if (isCompetitionScreening) {
+      if (!initiativeTitle || initiativeTitle.trim().length < 5) {
+        return NextResponse.json(
+          { error: "Vui lòng nhập Tên sáng kiến / đề tài dự thi (ít nhất 5 ký tự)." },
+          { status: 400 }
+        );
+      }
+      if (taskConfig.tracks.length > 0 && (!selectedTrack || selectedTrack.trim().length === 0)) {
+        return NextResponse.json(
+          { error: "Vui lòng chọn Chủ đề / Hạng mục dự thi." },
+          { status: 400 }
+        );
+      }
     }
 
     const normEmail = normalizeEmail(email);
@@ -174,7 +211,11 @@ export async function POST(
           studentCode: studentCode.trim().toUpperCase(),
           emailNormalized: normEmail,
         },
-        members as MemberInputDto[]
+        members as MemberInputDto[],
+        {
+          allowIndividual: taskConfig.allowIndividual,
+          requireAdvisor: taskConfig.requireAdvisor,
+        }
       );
     } catch (err: unknown) {
       if (err instanceof DomainValidationError) {
@@ -294,7 +335,14 @@ export async function POST(
           actorId: submitterData.id,
           actorRole: "LEADER",
           action: TaskApplicationHistoryAction.APPLICATION_UPDATED,
-          reason: "Người dùng gửi hồ sơ đăng ký nhiệm vụ, chuyển sang trạng thái chờ xác thực email OTP.",
+          reason: isCompetitionScreening
+            ? "Người dùng gửi hồ sơ dự thi sơ tuyển, chuyển sang trạng thái chờ xác thực email OTP."
+            : "Người dùng gửi hồ sơ đăng ký nhiệm vụ, chuyển sang trạng thái chờ xác thực email OTP.",
+          metadata: buildSubmissionMetaPayload({
+            initiativeTitle,
+            selectedTrack,
+            attachmentUrl: normalizedAttachmentUrl,
+          }),
         },
       });
 
@@ -308,6 +356,8 @@ export async function POST(
           otp, // strictly for email payload rendering in queue, never logged
           applicationId: application.id,
           expiresMinutes: 10,
+          isCompetitionScreening,
+          initiativeTitle: initiativeTitle?.trim() || "",
         },
         idempotencyKey: `verify-task-app-${verification.id}`,
       });

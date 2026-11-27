@@ -106,18 +106,6 @@ export class DomainValidationError extends Error {
   }
 }
 
-export class RepresentativeLimitExceededError extends DomainValidationError {
-  constructor(
-    studentCode: string,
-    currentCount: number,
-  ) {
-    super(
-      `Sinh viên có mã "${studentCode}" đã là Trưởng nhóm/Đại diện của ${currentCount} đề tài (tối đa cho phép: 3 đề tài).`,
-    );
-    this.name = "RepresentativeLimitExceededError";
-  }
-}
-
 export class DuplicateMemberError extends DomainValidationError {
   constructor(identifier: string) {
     super(

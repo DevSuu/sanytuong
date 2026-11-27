@@ -17,6 +17,11 @@ import {
   TASK_STATUS_BADGES,
   TaskStatus,
 } from "@/lib/domain/task-state-machine";
+import {
+  TaskExtendedConfig,
+  DEFAULT_SINGLE_WINNER_CONFIG,
+} from "@/lib/domain/task-config-types";
+import { formatVietnamDate } from "@/lib/google-drive/poster-file-utils";
 import { getClientCache, setClientCache } from "@/lib/cache/client-cache";
 
 interface TaskItem {
@@ -32,6 +37,7 @@ interface TaskItem {
   executionDeadline?: string | null;
   status: TaskStatus;
   submittedCount: number;
+  taskConfig?: TaskExtendedConfig;
 }
 
 function TaskCardSkeleton() {
@@ -74,6 +80,9 @@ export function TasksView() {
 
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("ALL");
+  const [modeFilter, setModeFilter] = useState<
+    "ALL" | "COMPETITION_SCREENING" | "SINGLE_WINNER"
+  >("ALL");
 
   const cacheKey = `tasks:${search.trim()}:${statusFilter}`;
   const initialCache = getClientCache<{ tasks: TaskItem[] }>(cacheKey);
@@ -172,17 +181,22 @@ export function TasksView() {
     }
   };
 
+  const visibleTasks = tasks.filter((t) => {
+    if (modeFilter === "ALL") return true;
+    const mode = t.taskConfig?.mode || "SINGLE_WINNER";
+    return mode === modeFilter;
+  });
+
   if (selectedTaskSlug) {
     return <TaskDetailView slug={selectedTaskSlug} />;
   }
 
   return (
     <div className="container page-shell">
-      <p className="eyebrow">GIẢI BÀI TOÁN THỰC TIỄN TỪ DOANH NGHIỆP</p>
-      <h1>Sảnh nhiệm vụ – Đặt hàng sáng tạo</h1>
+      <p className="eyebrow">GIẢI BÀI TOÁN THỰC TIỄN &amp; SƠ TUYỂN CUỘC THI</p>
+      <h1>Sảnh nhiệm vụ – Đặt hàng &amp; Sơ tuyển sáng tạo</h1>
       <p className="page-intro">
-        Nơi các doanh nghiệp, viện nghiên cứu và khoa ban đưa ra bài toán thực tế
-        để sinh viên UTT thành lập nhóm giải quyết và nhận tài trợ, giải thưởng.
+        Nơi doanh nghiệp, viện nghiên cứu đặt hàng bài toán thực tiễn và Nhà trường tổ chức vòng sơ tuyển các cuộc thi sáng kiến cấp Bộ/ngành cho sinh viên UTT.
       </p>
 
       {/* SEARCH AND FILTER BAR */}
@@ -193,7 +207,7 @@ export function TasksView() {
           alignItems: "center",
           flexWrap: "wrap",
           gap: 16,
-          margin: "28px 0 24px 0",
+          margin: "28px 0 14px 0",
         }}
       >
         <div style={{ position: "relative", minWidth: 0, width: "100%", flex: "1 1 280px" }}>
@@ -209,7 +223,7 @@ export function TasksView() {
           />
           <input
             type="text"
-            placeholder="Tìm theo tên nhiệm vụ, đơn vị đặt hàng..."
+            placeholder="Tìm theo tên nhiệm vụ, cuộc thi, đơn vị tổ chức..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             style={{
@@ -227,6 +241,7 @@ export function TasksView() {
           {[
             { key: "ALL", label: "Tất cả" },
             { key: "OPEN", label: "Đang mở đăng ký" },
+            { key: "CLOSED", label: "Đã đóng đăng ký" },
             { key: "ASSIGNED", label: "Đã giao nhóm" },
             { key: "IN_PROGRESS", label: "Đang thực hiện" },
             { key: "COMPLETED", label: "Đã hoàn thành" },
@@ -255,6 +270,39 @@ export function TasksView() {
         </div>
       </div>
 
+      {/* MODE FILTER BAR */}
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 24 }}>
+        {[
+          { key: "ALL" as const, label: "Tất cả loại hình" },
+          { key: "COMPETITION_SCREENING" as const, label: "🏆 Sơ tuyển Cuộc thi" },
+          { key: "SINGLE_WINNER" as const, label: "💼 Nhiệm vụ đặt hàng" },
+        ].map((mTab) => (
+          <button
+            key={mTab.key}
+            type="button"
+            onClick={() => setModeFilter(mTab.key)}
+            style={{
+              padding: "6px 12px",
+              borderRadius: 999,
+              fontSize: 12,
+              fontWeight: 600,
+              border:
+                modeFilter === mTab.key
+                  ? "1px solid #0284c7"
+                  : "1px solid var(--border)",
+              cursor: "pointer",
+              background:
+                modeFilter === mTab.key
+                  ? "rgba(2, 132, 199, 0.12)"
+                  : "var(--surface)",
+              color: modeFilter === mTab.key ? "#0284c7" : "var(--muted)",
+            }}
+          >
+            {mTab.label}
+          </button>
+        ))}
+      </div>
+
       {/* TASKS LIST */}
       {loading && tasks.length === 0 ? (
         <div className="three-grid" aria-busy="true" aria-label="Đang tải danh sách nhiệm vụ...">
@@ -262,22 +310,24 @@ export function TasksView() {
             <TaskCardSkeleton key={i} />
           ))}
         </div>
-      ) : tasks.length === 0 ? (
+      ) : visibleTasks.length === 0 ? (
         <div className="form-panel" style={{ textAlign: "center", padding: 48 }}>
           <Briefcase size={40} style={{ margin: "0 auto 12px", color: "var(--muted)" }} />
-          <h3>Không tìm thấy nhiệm vụ nào</h3>
+          <h3>Không tìm thấy nhiệm vụ / cuộc thi nào</h3>
           <p style={{ color: "var(--muted)", marginTop: 6 }}>
-            Thử thay đổi từ khóa tìm kiếm hoặc chọn bộ lọc trạng thái khác.
+            Thử thay đổi từ khóa tìm kiếm hoặc chọn bộ lọc khác.
           </p>
         </div>
       ) : (
         <div className="three-grid">
-          {tasks.map((task) => {
+          {visibleTasks.map((task) => {
             const badge = TASK_STATUS_BADGES[task.status] || {
               bg: "#f1f5f9",
               color: "#334155",
               border: "#cbd5e1",
             };
+            const cfg = task.taskConfig || DEFAULT_SINGLE_WINNER_CONFIG;
+            const isComp = cfg.mode === "COMPETITION_SCREENING";
 
             return (
               <article
@@ -329,19 +379,37 @@ export function TasksView() {
                         marginBottom: 12,
                       }}
                     >
-                      <span
-                        style={{
-                          padding: "3px 10px",
-                          borderRadius: 999,
-                          fontSize: 11,
-                          fontWeight: 700,
-                          background: badge.bg,
-                          color: badge.color,
-                          border: `1px solid ${badge.border}`,
-                        }}
-                      >
-                        {TASK_STATUS_LABELS[task.status] || task.status}
-                      </span>
+                      <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                        {isComp && (
+                          <span
+                            style={{
+                              padding: "3px 8px",
+                              borderRadius: 999,
+                              fontSize: 10,
+                              fontWeight: 700,
+                              background: "rgba(2, 132, 199, 0.12)",
+                              color: "#0284c7",
+                              border: "1px solid rgba(2, 132, 199, 0.25)",
+                              whiteSpace: "nowrap",
+                            }}
+                          >
+                            🏆 Sơ tuyển Cuộc thi
+                          </span>
+                        )}
+                        <span
+                          style={{
+                            padding: "3px 10px",
+                            borderRadius: 999,
+                            fontSize: 11,
+                            fontWeight: 700,
+                            background: badge.bg,
+                            color: badge.color,
+                            border: `1px solid ${badge.border}`,
+                          }}
+                        >
+                          {TASK_STATUS_LABELS[task.status] || task.status}
+                        </span>
+                      </div>
 
                       <span
                         style={{
@@ -350,9 +418,10 @@ export function TasksView() {
                           display: "flex",
                           alignItems: "center",
                           gap: 4,
+                          whiteSpace: "nowrap",
                         }}
                       >
-                        <Users size={13} /> {task.submittedCount} nhóm
+                        <Users size={13} /> {task.submittedCount} {isComp ? "đề tài" : "nhóm"}
                       </span>
                     </div>
 
@@ -427,8 +496,8 @@ export function TasksView() {
                     )}
                     {task.applicationDeadline && (
                       <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                        <Calendar size={13} /> Hạn đăng ký:{" "}
-                        {new Date(task.applicationDeadline).toLocaleDateString("vi-VN")}
+                        <Calendar size={13} /> Hạn đăng ký: Hết{" "}
+                        {formatVietnamDate(task.applicationDeadline)}
                       </div>
                     )}
                   </div>

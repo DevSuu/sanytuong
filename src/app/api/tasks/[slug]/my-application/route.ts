@@ -2,6 +2,10 @@ import { NextRequest, NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { authenticateTaskLeaderByLookupToken } from "@/lib/domain/task-service";
 import { DomainValidationError } from "@/lib/domain/task-state-machine";
+import {
+  getTaskConfig,
+  extractSubmissionMetaFromHistory,
+} from "@/lib/domain/task-config-service";
 
 export const dynamic = "force-dynamic";
 
@@ -35,14 +39,31 @@ export async function GET(
       );
     }
 
-    const authContext = await authenticateTaskLeaderByLookupToken(task.id, token, db);
+    const [authContext, taskConfig] = await Promise.all([
+      authenticateTaskLeaderByLookupToken(task.id, token, db),
+      getTaskConfig(task.id),
+    ]);
+
+    const appWithHistory = authContext.application as
+      | (typeof authContext.application & { history?: Array<{ metadata?: unknown }> })
+      | null;
+
+    const enrichedApplication = appWithHistory
+      ? {
+          ...appWithHistory,
+          submissionMeta: extractSubmissionMetaFromHistory(appWithHistory.history),
+        }
+      : null;
 
     return NextResponse.json(
       {
         success: true,
-        task: authContext.task,
+        task: {
+          ...authContext.task,
+          taskConfig,
+        },
         submitter: authContext.submitter,
-        application: authContext.application,
+        application: enrichedApplication,
       },
       {
         headers: {

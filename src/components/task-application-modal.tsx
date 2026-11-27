@@ -1,5 +1,5 @@
 "use client";
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import {
   X,
   Plus,
@@ -7,13 +7,19 @@ import {
   AlertCircle,
   Users,
   Send,
-  Save,
   ShieldCheck,
   Mail,
   CheckCircle2,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { EmailTypoSuggestion } from "@/components/ui/email-typo-suggestion";
+import {
+  TaskExtendedConfig,
+  TaskSubmissionMeta,
+  DEFAULT_SINGLE_WINNER_CONFIG,
+  normalizeHttpUrl,
+  isValidOptionalHttpUrl,
+} from "@/lib/domain/task-config-types";
 
 export interface TaskModalProps {
   isOpen: boolean;
@@ -24,6 +30,7 @@ export interface TaskModalProps {
     slug: string;
     orderingOrganization: string;
     applicationDeadline?: string | null;
+    taskConfig?: TaskExtendedConfig;
   };
   initialSubmitter?: {
     fullName: string;
@@ -37,6 +44,7 @@ export interface TaskModalProps {
     id: string;
     proposal: string;
     status: string;
+    submissionMeta?: TaskSubmissionMeta;
     members: Array<{
       id?: string;
       memberType: "STUDENT" | "ADVISOR";
@@ -104,6 +112,11 @@ export function TaskApplicationModal({
   lookupToken,
   onSuccess,
 }: TaskModalProps) {
+  const taskConfig = task.taskConfig || DEFAULT_SINGLE_WINNER_CONFIG;
+  const isComp = taskConfig.mode === "COMPETITION_SCREENING";
+  const allowIndividual = taskConfig.allowIndividual;
+  const requireAdvisor = taskConfig.requireAdvisor;
+
   const leaderMem = existingApplication?.members.find((m) => m.isLeader);
 
   // Leader info
@@ -125,14 +138,23 @@ export function TaskApplicationModal({
   const [major, setMajor] = useState(
     () => initialSubmitter?.major || ""
   );
+  const [initiativeTitle, setInitiativeTitle] = useState(
+    () => existingApplication?.submissionMeta?.initiativeTitle || ""
+  );
+  const [selectedTrack, setSelectedTrack] = useState(
+    () => existingApplication?.submissionMeta?.selectedTrack || ""
+  );
+  const [attachmentUrl, setAttachmentUrl] = useState(
+    () => existingApplication?.submissionMeta?.attachmentUrl || ""
+  );
   const [proposal, setProposal] = useState(
     () => existingApplication?.proposal || ""
   );
 
   // Additional members (index 0 is leader in submitted payload)
   const [otherMembers, setOtherMembers] = useState<MemberState[]>(() => {
-    if (existingApplication?.members) {
-      const others = existingApplication.members
+    if (existingApplication?.members && existingApplication.members.length > 0) {
+      return existingApplication.members
         .filter((m) => !m.isLeader)
         .map((m) => ({
           memberType: m.memberType,
@@ -144,14 +166,20 @@ export function TaskApplicationModal({
           phone: m.phone || "",
           department: m.department || "",
         }));
-      if (others.length > 0) return others;
     }
-    return [getEmptyAdvisor()];
+    if (requireAdvisor) return [getEmptyAdvisor()];
+    if (!allowIndividual) return [getEmptyStudent()];
+    return [];
   });
 
+  const modalPanelRef = useRef<HTMLDivElement | null>(null);
   const [loading, setLoading] = useState(false);
-  const [draftLoading, setDraftLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const showFormError = (msg: string) => {
+    setError(msg);
+    modalPanelRef.current?.scrollTo({ top: 0, behavior: "smooth" });
+  };
 
   // OTP Verification state
   const [step, setStep] = useState<"FORM" | "OTP">("FORM");
@@ -218,8 +246,9 @@ export function TaskApplicationModal({
   const studentCount = allMembers.filter((m) => m.memberType === "STUDENT").length;
   const advisorCount = allMembers.filter((m) => m.memberType === "ADVISOR").length;
 
-  const countValid = totalCount >= 2 && totalCount <= 10;
-  const hasAdvisor = advisorCount >= 1;
+  const minMembers = allowIndividual ? 1 : 2;
+  const countValid = totalCount >= minMembers && totalCount <= 10;
+  const hasAdvisor = !requireAdvisor || advisorCount >= 1;
   const hasStudent = studentCount >= 1;
 
   // Duplicate checks
@@ -232,50 +261,55 @@ export function TaskApplicationModal({
   const duplicateCodes = studentCodes.some((c, idx) => studentCodes.indexOf(c) !== idx);
   const noDuplicates = !duplicateEmails && !duplicateCodes;
 
-  const canSubmit = countValid && hasAdvisor && hasStudent && noDuplicates;
+  const hasInitiativeTitle = !isComp || initiativeTitle.trim().length >= 5;
+  const hasSelectedTrack =
+    !isComp || taskConfig.tracks.length === 0 || selectedTrack.trim().length > 0;
+  const hasValidProposal = proposal.trim().length >= 10;
+  const hasLeaderInfo =
+    fullName.trim().length >= 2 &&
+    studentCode.trim().length >= 1 &&
+    className.trim().length >= 2 &&
+    email.trim().includes("@");
+  const hasValidAttachment = isValidOptionalHttpUrl(attachmentUrl);
 
-  async function handleSaveDraft() {
-    setDraftLoading(true);
-    setError(null);
-    try {
-      const payload = {
-        proposal,
-        fullName,
-        studentCode,
-        className,
-        email,
-        phone: phone || null,
-        major: major || null,
-        members: allMembers,
-        lookupToken: lookupToken || null,
-      };
-
-      const res = await fetch(`/api/tasks/${task.slug}/draft`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-
-      const data = await res.json();
-      if (!res.ok) {
-        setError(data.error || "Không thể lưu bản nháp.");
-        return;
-      }
-
-      onSuccess({
-        applicationId: data.applicationId,
-      });
-    } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : "Lỗi mạng khi lưu bản nháp.");
-    } finally {
-      setDraftLoading(false);
-    }
+  const missingItems: string[] = [];
+  if (!hasLeaderInfo) missingItems.push("Thông tin tác giả chính / trưởng nhóm");
+  if (isComp && !hasInitiativeTitle) missingItems.push("Tên sáng kiến (>= 5 ký tự)");
+  if (isComp && !hasSelectedTrack) missingItems.push("Chủ đề dự thi");
+  if (!hasValidProposal) missingItems.push("Thuyết minh / Đề xuất (>= 10 ký tự)");
+  if (!hasValidAttachment) missingItems.push("Link tài liệu không đúng định dạng URL");
+  if (!countValid || !hasAdvisor || !hasStudent || !noDuplicates) {
+    missingItems.push("Quy tắc thành viên nhóm");
   }
 
   async function handleSubmitOfficial(e: React.FormEvent) {
     e.preventDefault();
-    if (!canSubmit) {
-      setError("Vui lòng đáp ứng đầy đủ quy tắc nhóm (tối thiểu 2-10 người, >=1 SV, >=1 GVHD, không trùng lặp).");
+    if (!hasLeaderInfo) {
+      showFormError("Vui lòng điền đầy đủ Họ tên, MSSV, Lớp và Email của tác giả chính / trưởng nhóm.");
+      return;
+    }
+    if (!hasInitiativeTitle) {
+      showFormError("Vui lòng nhập Tên sáng kiến / đề tài dự thi (tối thiểu 5 ký tự).");
+      return;
+    }
+    if (!hasSelectedTrack) {
+      showFormError("Vui lòng chọn Chủ đề / Hạng mục dự thi.");
+      return;
+    }
+    if (!hasValidProposal) {
+      showFormError("Vui lòng nhập nội dung thuyết minh / đề xuất giải pháp ít nhất 10 ký tự.");
+      return;
+    }
+    if (!hasValidAttachment) {
+      showFormError("Đường dẫn tài liệu / Video đính kèm không đúng định dạng URL (VD: drive.google.com/...).");
+      return;
+    }
+    if (!countValid || !hasAdvisor || !hasStudent || !noDuplicates) {
+      showFormError(
+        `Vui lòng đáp ứng quy tắc đội ngũ (${minMembers}–10 người, >=1 SV${
+          requireAdvisor ? ", >=1 GVHD" : ""
+        }, không trùng lặp).`
+      );
       return;
     }
 
@@ -284,6 +318,9 @@ export function TaskApplicationModal({
     try {
       const payload = {
         proposal,
+        initiativeTitle: initiativeTitle.trim() || null,
+        selectedTrack: selectedTrack.trim() || null,
+        attachmentUrl: normalizeHttpUrl(attachmentUrl),
         fullName,
         studentCode,
         className,
@@ -302,7 +339,7 @@ export function TaskApplicationModal({
 
       const data = await res.json();
       if (!res.ok) {
-        setError(data.error || "Không thể nộp hồ sơ đăng ký.");
+        showFormError(data.error || "Không thể nộp hồ sơ đăng ký.");
         return;
       }
 
@@ -313,7 +350,7 @@ export function TaskApplicationModal({
       setOtpError(null);
       setOtpSuccessMsg(data.message || "Đã gửi mã xác thực 6 số tới email của bạn.");
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : "Lỗi mạng khi nộp hồ sơ.");
+      showFormError(err instanceof Error ? err.message : "Lỗi mạng khi nộp hồ sơ.");
     } finally {
       setLoading(false);
     }
@@ -397,6 +434,7 @@ export function TaskApplicationModal({
       }}
     >
       <div
+        ref={modalPanelRef}
         className="form-panel"
         style={{
           width: "100%",
@@ -429,13 +467,14 @@ export function TaskApplicationModal({
         </button>
 
         <p className="eyebrow" style={{ marginBottom: 4, paddingRight: 32 }}>
-          ĐĂNG KÝ THỰC HIỆN NHIỆM VỤ
+          {isComp ? "NỘP BÀI VÒNG SƠ TUYỂN CUỘC THI" : "ĐĂNG KÝ THỰC HIỆN NHIỆM VỤ"}
         </p>
         <h2 style={{ fontSize: "clamp(18px, 4.5vw, 22px)", fontWeight: 700, margin: "0 0 4px 0", paddingRight: 32, overflowWrap: "anywhere" }}>
           {task.title}
         </h2>
         <p style={{ fontSize: 13, color: "var(--muted)", marginBottom: 20 }}>
-          Đơn vị đặt hàng: <strong>{task.orderingOrganization}</strong>
+          {isComp ? "Đơn vị tổ chức:" : "Đơn vị đặt hàng:"}{" "}
+          <strong>{task.orderingOrganization}</strong>
         </p>
 
         {error && (
@@ -651,7 +690,9 @@ export function TaskApplicationModal({
                 }}
               >
                 <ShieldCheck size={18} />
-                Trưởng nhóm / Người đại diện (Sinh viên)
+                {allowIndividual
+                  ? "Tác giả chính / Trưởng nhóm (Sinh viên)"
+                  : "Trưởng nhóm / Người đại diện (Sinh viên)"}
               </h3>
               <span
                 style={{
@@ -768,20 +809,101 @@ export function TaskApplicationModal({
             </div>
           </div>
 
-          {/* SECTION: ĐỀ XUẤT GIẢI PHÁP THỰC HIỆN */}
-          <div style={{ marginBottom: 24 }}>
+          {/* SECTION: ĐỀ XUẤT GIẢI PHÁP / BÀI DỰ THI */}
+          {isComp && (
+            <div style={{ display: "flex", flexDirection: "column", gap: 16, marginBottom: 20 }}>
+              <div>
+                <label style={{ fontSize: 14, fontWeight: 700, display: "block", marginBottom: 6 }}>
+                  Tên sáng kiến / Đề tài dự thi *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={initiativeTitle}
+                  onChange={(e) => setInitiativeTitle(e.target.value)}
+                  placeholder="VD: Hệ thống AI cảnh báo điểm mù xe tải tại nút giao thông đô thị"
+                  style={{
+                    width: "100%",
+                    padding: "10px 14px",
+                    borderRadius: 8,
+                    border: "1px solid var(--border)",
+                    background: "var(--surface)",
+                    fontSize: 14,
+                  }}
+                />
+                {initiativeTitle.trim().length > 0 && initiativeTitle.trim().length < 5 && (
+                  <p style={{ fontSize: 12, color: "#dc2626", margin: "4px 0 0 0" }}>
+                    Tên sáng kiến cần có tối thiểu 5 ký tự.
+                  </p>
+                )}
+              </div>
+
+              <div>
+                <label style={{ fontSize: 14, fontWeight: 700, display: "block", marginBottom: 6 }}>
+                  Chủ đề / Hạng mục dự thi {taskConfig.tracks.length > 0 ? "*" : "(tùy chọn)"}
+                </label>
+                {taskConfig.tracks.length > 0 ? (
+                  <select
+                    required
+                    value={selectedTrack}
+                    onChange={(e) => setSelectedTrack(e.target.value)}
+                    style={{
+                      width: "100%",
+                      padding: "10px 14px",
+                      borderRadius: 8,
+                      border: "1px solid var(--border)",
+                      background: "var(--surface)",
+                      fontSize: 14,
+                    }}
+                  >
+                    <option value="">-- Chọn chủ đề dự thi --</option>
+                    {taskConfig.tracks.map((tr) => (
+                      <option key={tr} value={tr}>
+                        {tr}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <input
+                    type="text"
+                    value={selectedTrack}
+                    onChange={(e) => setSelectedTrack(e.target.value)}
+                    placeholder="VD: Giải pháp công nghệ / Tuyên truyền an toàn giao thông..."
+                    style={{
+                      width: "100%",
+                      padding: "10px 14px",
+                      borderRadius: 8,
+                      border: "1px solid var(--border)",
+                      background: "var(--surface)",
+                      fontSize: 14,
+                    }}
+                  />
+                )}
+              </div>
+            </div>
+          )}
+
+          <div style={{ marginBottom: 20 }}>
             <label style={{ fontSize: 14, fontWeight: 700, display: "block", marginBottom: 6 }}>
-              Đề xuất giải pháp và phương án thực hiện bài toán *
+              {isComp
+                ? "Thuyết minh ý tưởng & Giải pháp triển khai *"
+                : "Đề xuất giải pháp và phương án thực hiện bài toán *"}
             </label>
             <p style={{ fontSize: 12, color: "var(--muted)", margin: "0 0 8px 0" }}>
-              Nêu rõ ý tưởng công nghệ, lộ trình thực hiện, năng lực nhóm và kết quả kỳ vọng đạt được.
+              {isComp
+                ? "Trình bày thực trạng giải quyết, tính mới sáng tạo, tính khả thi và tác động xã hội của sáng kiến."
+                : "Nêu rõ ý tưởng công nghệ, lộ trình thực hiện, năng lực nhóm và kết quả kỳ vọng đạt được."}
             </p>
             <textarea
               required
-              rows={4}
+              rows={5}
               value={proposal}
               onChange={(e) => setProposal(e.target.value)}
-              placeholder="Trình bày tóm tắt giải pháp kỹ thuật, phân công nhân sự và cam kết tiến độ..."
+              placeholder={
+                isComp
+                  ? "Mô tả chi tiết ý tưởng sáng kiến, nguyên lý hoạt động, đối tượng thụ hưởng và hiệu quả dự kiến..."
+                  : "Trình bày tóm tắt giải pháp kỹ thuật, phân công nhân sự và cam kết tiến độ..."
+              }
               style={{
                 width: "100%",
                 padding: "10px 14px",
@@ -793,6 +915,33 @@ export function TaskApplicationModal({
               }}
             />
           </div>
+
+          {isComp && (
+            <div style={{ marginBottom: 24 }}>
+              <label style={{ fontSize: 14, fontWeight: 700, display: "block", marginBottom: 6 }}>
+                Link tài liệu thuyết minh / Slide PDF / Video demo (tùy chọn)
+              </label>
+              <input
+                type="text"
+                value={attachmentUrl}
+                onChange={(e) => setAttachmentUrl(e.target.value)}
+                placeholder="drive.google.com/... hoặc youtu.be/..."
+                style={{
+                  width: "100%",
+                  padding: "10px 14px",
+                  borderRadius: 8,
+                  border: "1px solid var(--border)",
+                  background: "var(--surface)",
+                  fontSize: 14,
+                }}
+              />
+              {!hasValidAttachment && (
+                <p style={{ fontSize: 12, color: "#dc2626", margin: "4px 0 0 0" }}>
+                  Đường dẫn không đúng định dạng URL (VD: https://drive.google.com/...).
+                </p>
+              )}
+            </div>
+          )}
 
           {/* SECTION: THÀNH VIÊN NHÓM VÀ GVHD */}
           <div style={{ marginBottom: 24 }}>
@@ -821,7 +970,13 @@ export function TaskApplicationModal({
                   Thành viên nhóm & Cố vấn ({totalCount}/10 người)
                 </h3>
                 <p style={{ fontSize: 12, color: "var(--muted)", margin: "4px 0 0 0" }}>
-                  Bắt buộc: Tối thiểu 2 đến 10 người, có ít nhất 1 Sinh viên và 1 Giảng viên hướng dẫn (GVHD).
+                  {allowIndividual
+                    ? requireAdvisor
+                      ? "Từ 1 đến 10 thành viên, bắt buộc có ít nhất 1 Giảng viên hướng dẫn (GVHD)."
+                      : "Có thể nộp Cá nhân (1 sinh viên) hoặc Nhóm tối đa 10 người. GVHD là tùy chọn (khuyến khích thêm nếu có)."
+                    : requireAdvisor
+                    ? "Bắt buộc: Tối thiểu 2 đến 10 người, có ít nhất 1 Sinh viên và 1 Giảng viên hướng dẫn (GVHD)."
+                    : "Bắt buộc: Nhóm từ 2 đến 10 thành viên (GVHD tùy chọn)."}
                 </p>
               </div>
 
@@ -866,7 +1021,9 @@ export function TaskApplicationModal({
                   color: countValid ? "#16a34a" : "#dc2626",
                 }}
               >
-                {countValid ? "✓ Số lượng hợp lệ (2–10)" : `✗ Cần 2–10 người (hiện có: ${totalCount})`}
+                {countValid
+                  ? `✓ Số lượng hợp lệ (${minMembers}–10)`
+                  : `✗ Cần ${minMembers}–10 người (hiện có: ${totalCount})`}
               </span>
 
               <span
@@ -874,11 +1031,17 @@ export function TaskApplicationModal({
                   padding: "3px 10px",
                   borderRadius: 6,
                   fontWeight: 600,
-                  background: hasAdvisor ? "rgba(22, 163, 74, 0.12)" : "rgba(220, 38, 38, 0.12)",
+                  background: hasAdvisor
+                    ? "rgba(22, 163, 74, 0.12)"
+                    : "rgba(220, 38, 38, 0.12)",
                   color: hasAdvisor ? "#16a34a" : "#dc2626",
                 }}
               >
-                {hasAdvisor ? `✓ Có ${advisorCount} GVHD` : "✗ Chưa có Giảng viên hướng dẫn (GVHD)"}
+                {requireAdvisor
+                  ? hasAdvisor
+                    ? `✓ Có ${advisorCount} GVHD`
+                    : "✗ Chưa có Giảng viên hướng dẫn (GVHD)"
+                  : `✓ GVHD tùy chọn (hiện có ${advisorCount})`}
               </span>
 
               <span
@@ -892,6 +1055,42 @@ export function TaskApplicationModal({
               >
                 {noDuplicates ? "✓ Không trùng lặp" : "✗ Có thành viên trùng email hoặc MSSV"}
               </span>
+
+              {isComp && (
+                <>
+                  <span
+                    style={{
+                      padding: "3px 10px",
+                      borderRadius: 6,
+                      fontWeight: 600,
+                      background: hasInitiativeTitle
+                        ? "rgba(22, 163, 74, 0.12)"
+                        : "rgba(220, 38, 38, 0.12)",
+                      color: hasInitiativeTitle ? "#16a34a" : "#dc2626",
+                    }}
+                  >
+                    {hasInitiativeTitle
+                      ? "✓ Đã có Tên sáng kiến"
+                      : "✗ Nhập Tên sáng kiến (>= 5 ký tự)"}
+                  </span>
+
+                  {taskConfig.tracks.length > 0 && (
+                    <span
+                      style={{
+                        padding: "3px 10px",
+                        borderRadius: 6,
+                        fontWeight: 600,
+                        background: hasSelectedTrack
+                          ? "rgba(22, 163, 74, 0.12)"
+                          : "rgba(220, 38, 38, 0.12)",
+                        color: hasSelectedTrack ? "#16a34a" : "#dc2626",
+                      }}
+                    >
+                      {hasSelectedTrack ? "✓ Đã chọn Chủ đề" : "✗ Chưa chọn Chủ đề dự thi"}
+                    </span>
+                  )}
+                </>
+              )}
             </div>
 
             {/* Members List */}
@@ -1090,6 +1289,22 @@ export function TaskApplicationModal({
             </div>
           </div>
 
+          {missingItems.length > 0 && (
+            <div
+              style={{
+                padding: "10px 14px",
+                borderRadius: 8,
+                background: "rgba(245, 158, 11, 0.1)",
+                border: "1px solid rgba(245, 158, 11, 0.3)",
+                color: "#b45309",
+                fontSize: 12,
+                marginBottom: 14,
+              }}
+            >
+              <strong>Cần hoàn thiện trước khi nộp:</strong> {missingItems.join(" · ")}
+            </div>
+          )}
+
           {/* ACTIONS */}
           <div
             style={{
@@ -1104,22 +1319,22 @@ export function TaskApplicationModal({
             <Button
               type="button"
               variant="outline"
-              onClick={handleSaveDraft}
-              disabled={loading || draftLoading}
+              onClick={onClose}
+              disabled={loading}
             >
-              <Save size={16} /> {draftLoading ? "Đang lưu..." : "Lưu bản nháp"}
+              Hủy / Đóng
             </Button>
 
             <Button
               type="submit"
-              disabled={loading || draftLoading || !canSubmit}
+              disabled={loading}
               style={{ background: "var(--brand-orange)", color: "#fff" }}
             >
               <Send size={16} />{" "}
               {loading
                 ? "Đang gửi hồ sơ..."
                 : existingApplication
-                ? "Cập nhật hồ sơ đăng ký"
+                ? "Cập nhật hồ sơ & Xác thực OTP"
                 : "Nộp hồ sơ chính thức"}
             </Button>
           </div>

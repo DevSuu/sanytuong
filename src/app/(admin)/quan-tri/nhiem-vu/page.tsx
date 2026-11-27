@@ -10,6 +10,11 @@ import {
   TASK_STATUS_LABELS,
   TASK_STATUS_BADGES,
 } from "@/lib/domain/task-state-machine";
+import {
+  getTaskConfigMap,
+  DEFAULT_SINGLE_WINNER_CONFIG,
+} from "@/lib/domain/task-config-service";
+import { formatVietnamDate } from "@/lib/google-drive/poster-file-utils";
 import { AdminCreateTaskModal } from "@/components/admin-create-task-modal";
 import { AdminExportButton } from "@/components/admin-export-button";
 import { AdminDeleteTaskButton } from "@/components/admin-delete-task-button";
@@ -50,7 +55,7 @@ export default async function AdminTasksPage({ searchParams }: PageProps) {
     ];
   }
 
-  const [tasks, totalCount, statusCounts] = await Promise.all([
+  const [tasks, totalCount, statusCounts, taskConfigMap] = await Promise.all([
     db.task.findMany({
       where,
       orderBy: { createdAt: "desc" },
@@ -62,7 +67,6 @@ export default async function AdminTasksPage({ searchParams }: PageProps) {
         },
         applications: {
           where: { status: "SELECTED" },
-          take: 1,
           include: {
             submitter: {
               select: {
@@ -80,6 +84,7 @@ export default async function AdminTasksPage({ searchParams }: PageProps) {
       by: ["status"],
       _count: { status: true },
     }),
+    getTaskConfigMap(),
   ]);
 
   const countMap: Record<string, number> = {};
@@ -255,7 +260,10 @@ export default async function AdminTasksPage({ searchParams }: PageProps) {
                   color: "#334155",
                   border: "#cbd5e1",
                 };
-                const selectedApp = task.applications[0];
+                const cfg = taskConfigMap[task.id] || DEFAULT_SINGLE_WINNER_CONFIG;
+                const isComp = cfg.mode === "COMPETITION_SCREENING";
+                const selectedApps = task.applications;
+                const selectedApp = selectedApps[0];
 
                 return (
                   <tr key={task.id} style={{ borderBottom: "1px solid var(--border)" }}>
@@ -276,8 +284,27 @@ export default async function AdminTasksPage({ searchParams }: PageProps) {
                           {task.title}
                         </div>
                       </Link>
-                      <div style={{ fontSize: 11, color: "var(--muted)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                        /{task.slug}
+                      <div style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 3 }}>
+                        {isComp && (
+                          <span
+                            style={{
+                              display: "inline-block",
+                              padding: "1px 6px",
+                              borderRadius: 4,
+                              fontSize: 10,
+                              fontWeight: 700,
+                              background: "rgba(2, 132, 199, 0.12)",
+                              color: "#0284c7",
+                              border: "1px solid rgba(2, 132, 199, 0.25)",
+                              whiteSpace: "nowrap",
+                            }}
+                          >
+                            🏆 Sơ tuyển Cuộc thi
+                          </span>
+                        )}
+                        <span style={{ fontSize: 11, color: "var(--muted)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                          /{task.slug}
+                        </span>
                       </div>
                     </td>
 
@@ -329,7 +356,16 @@ export default async function AdminTasksPage({ searchParams }: PageProps) {
                     </td>
 
                     <td style={{ padding: "14px 16px", whiteSpace: "nowrap" }}>
-                      {selectedApp ? (
+                      {isComp ? (
+                        selectedApps.length > 0 ? (
+                          <div style={{ fontWeight: 700, color: "#16a34a", display: "inline-flex", alignItems: "center", gap: 4 }}>
+                            <CheckCircle2 size={13} style={{ flexShrink: 0 }} />
+                            <span>Đã chọn {selectedApps.length} đề tài</span>
+                          </div>
+                        ) : (
+                          <span style={{ color: "#0284c7", fontWeight: 600 }}>Đang sơ tuyển</span>
+                        )
+                      ) : selectedApp ? (
                         <div>
                           <div style={{ fontWeight: 600, color: "#16a34a", display: "inline-flex", alignItems: "center", gap: 4 }}>
                             <CheckCircle2 size={13} style={{ flexShrink: 0 }} />
@@ -346,7 +382,7 @@ export default async function AdminTasksPage({ searchParams }: PageProps) {
 
                     <td style={{ padding: "14px 16px", color: "var(--muted)", fontSize: 12, whiteSpace: "nowrap" }}>
                       {task.applicationDeadline
-                        ? new Date(task.applicationDeadline).toLocaleDateString("vi-VN")
+                        ? formatVietnamDate(task.applicationDeadline)
                         : "—"}
                     </td>
 

@@ -3,6 +3,10 @@ import { getDb } from "@/lib/db";
 import { hashToken } from "@/lib/crypto";
 import { TaskStatus } from "@/generated/prisma/client";
 import { getTaskImageMap, resolvePublicTaskImageUrl } from "@/lib/domain/task-image-service";
+import {
+  getTaskConfig,
+  extractSubmissionMetaFromHistory,
+} from "@/lib/domain/task-config-service";
 
 export const dynamic = "force-dynamic";
 
@@ -111,7 +115,17 @@ export async function GET(
     }
 
     const { _count, ...taskDto } = task;
-    const imageMap = await getTaskImageMap();
+    const [imageMap, taskConfig] = await Promise.all([
+      getTaskImageMap(),
+      getTaskConfig(task.id),
+    ]);
+
+    const enrichedApplication = myApplication
+      ? {
+          ...myApplication,
+          submissionMeta: extractSubmissionMetaFromHistory(myApplication.history),
+        }
+      : null;
 
     return NextResponse.json({
       success: true,
@@ -119,8 +133,9 @@ export async function GET(
         ...taskDto,
         imageUrl: resolvePublicTaskImageUrl(task, imageMap),
         submittedCount: _count.applications,
+        taskConfig,
       },
-      myApplication,
+      myApplication: enrichedApplication,
       submitter,
     });
   } catch (error) {

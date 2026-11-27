@@ -6,6 +6,12 @@ import { slugify } from "@/lib/domain/task-service";
 import { TaskStatus, TaskHistoryAction, Prisma } from "@/generated/prisma/client";
 import { triggerGoogleSheetsAutoSync } from "@/lib/google-sheets/sync-service";
 import { setTaskImage } from "@/lib/domain/task-image-service";
+import {
+  getTaskConfigMap,
+  setTaskConfig,
+  DEFAULT_SINGLE_WINNER_CONFIG,
+  TaskMode,
+} from "@/lib/domain/task-config-service";
 
 export const dynamic = "force-dynamic";
 
@@ -42,39 +48,43 @@ export async function GET(req: NextRequest) {
       ];
     }
 
-    const tasks = await db.task.findMany({
-      where,
-      orderBy: [{ createdAt: "desc" }],
-      include: {
-        _count: {
-          select: {
-            applications: true,
+    const [tasks, taskConfigMap] = await Promise.all([
+      db.task.findMany({
+        where,
+        orderBy: [{ createdAt: "desc" }],
+        include: {
+          _count: {
+            select: {
+              applications: true,
+            },
           },
-        },
-        applications: {
-          where: { status: "SELECTED" },
-          take: 1,
-          include: {
-            submitter: {
-              select: {
-                id: true,
-                fullName: true,
-                studentCode: true,
-                email: true,
-                className: true,
+          applications: {
+            where: { status: "SELECTED" },
+            include: {
+              submitter: {
+                select: {
+                  id: true,
+                  fullName: true,
+                  studentCode: true,
+                  email: true,
+                  className: true,
+                },
               },
             },
           },
         },
-      },
-    });
+      }),
+      getTaskConfigMap(),
+    ]);
 
     return NextResponse.json({
       success: true,
       tasks: tasks.map((t) => ({
         ...t,
         applicationsCount: t._count.applications,
+        selectedCount: t.applications.length,
         selectedApplication: t.applications[0] || null,
+        taskConfig: taskConfigMap[t.id] || DEFAULT_SINGLE_WINNER_CONFIG,
       })),
     });
   } catch (error) {
@@ -177,12 +187,46 @@ export async function POST(req: NextRequest) {
       await setTaskImage(task.id, parsed.data.imageUrl);
     }
 
+    const {
+      taskMode,
+      allowIndividual,
+      requireAdvisor,
+      tracks,
+      externalUrl,
+      submissionGuide,
+      badgeLabel,
+    } = parsed.data;
+
+    let savedConfig = DEFAULT_SINGLE_WINNER_CONFIG;
+    if (
+      taskMode !== undefined ||
+      allowIndividual !== undefined ||
+      requireAdvisor !== undefined ||
+      tracks !== undefined ||
+      externalUrl !== undefined ||
+      submissionGuide !== undefined ||
+      badgeLabel !== undefined
+    ) {
+      savedConfig = await setTaskConfig(task.id, {
+        mode: (taskMode as TaskMode | undefined) || "SINGLE_WINNER",
+        allowIndividual,
+        requireAdvisor,
+        tracks,
+        externalUrl: externalUrl ?? null,
+        submissionGuide: submissionGuide ?? null,
+        badgeLabel: badgeLabel ?? null,
+      });
+    }
+
     triggerGoogleSheetsAutoSync("admin:task-create");
 
     return NextResponse.json({
       success: true,
       message: "Tạo nhiệm vụ thành công!",
-      task,
+      task: {
+        ...task,
+        taskConfig: savedConfig,
+      },
     });
   } catch (error) {
     console.error("[AdminCreateTaskError]", error);

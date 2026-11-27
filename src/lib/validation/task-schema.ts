@@ -63,6 +63,13 @@ export const createTaskSchema = z.object({
   applicationDeadline: z.string().datetime().optional().nullable(),
   executionDeadline: z.string().datetime().optional().nullable(),
   status: z.nativeEnum(TaskStatus).default(TaskStatus.DRAFT),
+  taskMode: z.enum(["SINGLE_WINNER", "COMPETITION_SCREENING"]).optional(),
+  allowIndividual: z.boolean().optional(),
+  requireAdvisor: z.boolean().optional(),
+  tracks: z.array(z.string().trim().min(1).max(200)).max(20).optional(),
+  externalUrl: z.string().trim().max(1000).optional().nullable(),
+  submissionGuide: z.string().trim().max(3000).optional().nullable(),
+  badgeLabel: z.string().trim().max(80).optional().nullable(),
 });
 
 export const updateTaskSchema = createTaskSchema.partial().extend({
@@ -79,6 +86,24 @@ export const taskApplicationSubmitSchema = z.object({
     .string()
     .trim()
     .min(10, "Đề xuất giải pháp thực hiện phải có ít nhất 10 ký tự."),
+  initiativeTitle: z
+    .string()
+    .trim()
+    .max(255, "Tên sáng kiến / đề tài không vượt quá 255 ký tự.")
+    .optional()
+    .nullable(),
+  selectedTrack: z
+    .string()
+    .trim()
+    .max(200, "Chủ đề / Hạng mục không vượt quá 200 ký tự.")
+    .optional()
+    .nullable(),
+  attachmentUrl: z
+    .string()
+    .trim()
+    .max(1000, "Đường dẫn tài liệu đính kèm không hợp lệ.")
+    .optional()
+    .nullable(),
   fullName: z
     .string()
     .trim()
@@ -96,13 +121,31 @@ export const taskApplicationSubmitSchema = z.object({
   major: z.string().trim().optional().nullable(),
   members: z
     .array(memberItemSchema)
-    .min(2, "Hồ sơ đăng ký phải có tối thiểu 2 thành viên (ít nhất 1 SV và 1 GVHD).")
+    .min(1, "Hồ sơ đăng ký phải có ít nhất 1 thành viên.")
     .max(10, "Hồ sơ đăng ký chỉ được phép có tối đa 10 thành viên."),
   lookupToken: z.string().trim().optional().nullable(),
 });
 
 export const taskApplicationDraftSchema = z.object({
   proposal: z.string().trim().optional().default(""),
+  initiativeTitle: z
+    .string()
+    .trim()
+    .max(255, "Tên sáng kiến / đề tài không vượt quá 255 ký tự.")
+    .optional()
+    .nullable(),
+  selectedTrack: z
+    .string()
+    .trim()
+    .max(200, "Chủ đề / Hạng mục không vượt quá 200 ký tự.")
+    .optional()
+    .nullable(),
+  attachmentUrl: z
+    .string()
+    .trim()
+    .max(1000, "Đường dẫn tài liệu đính kèm không hợp lệ.")
+    .optional()
+    .nullable(),
   fullName: z
     .string()
     .trim()
@@ -124,4 +167,5 @@ export const taskApplicationDraftSchema = z.object({
 
 export const adminSelectApplicationSchema = z.object({
   adminNote: z.string().trim().optional().nullable(),
+  decision: z.enum(["SELECTED", "NOT_SELECTED"]).optional().default("SELECTED"),
 });
