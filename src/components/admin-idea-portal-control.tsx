@@ -7,11 +7,10 @@ import { Button } from "@/components/ui/button";
 import {
   IdeaPortalConfig,
   IdeaPortalMode,
+  formatVietnamIdeaDeadline,
+  formatVietnamTimeInput,
 } from "@/lib/domain/idea-portal-types";
-import {
-  formatVietnamDate,
-  formatVietnamDateInput,
-} from "@/lib/google-drive/poster-file-utils";
+import { formatVietnamDateInput } from "@/lib/google-drive/poster-file-utils";
 
 interface AdminIdeaPortalControlProps {
   initialConfig: IdeaPortalConfig;
@@ -25,7 +24,10 @@ export function AdminIdeaPortalControl({
   const router = useRouter();
   const [mode, setMode] = useState<IdeaPortalMode>(initialConfig.mode);
   const [deadlineDate, setDeadlineDate] = useState<string>(() =>
-    formatVietnamDateInput(initialConfig.deadlineIso) || "2026-11-30",
+    formatVietnamDateInput(initialConfig.deadlineIso) || "2026-12-01",
+  );
+  const [deadlineTime, setDeadlineTime] = useState<string>(() =>
+    formatVietnamTimeInput(initialConfig.deadlineIso) || "12:00",
   );
   const [closedMessage, setClosedMessage] = useState<string>(
     initialConfig.closedMessage || "",
@@ -47,6 +49,7 @@ export function AdminIdeaPortalControl({
         body: JSON.stringify({
           mode,
           deadlineDate: mode === "AUTO" ? deadlineDate : undefined,
+          deadlineTime: mode === "AUTO" ? deadlineTime : undefined,
           closedMessage: closedMessage.trim() || null,
         }),
       });
@@ -121,7 +124,7 @@ export function AdminIdeaPortalControl({
           {initialConfig.mode === "AUTO" && (
             <span style={{ fontSize: 12, color: "var(--muted)", display: "inline-flex", alignItems: "center", gap: 4 }}>
               <Clock size={13} />
-              Tự động đóng sau <strong>23:59 ngày {formatVietnamDate(initialConfig.deadlineIso)}</strong>
+              Tự động đóng sau <strong>{formatVietnamIdeaDeadline(initialConfig.deadlineIso)}</strong>
             </span>
           )}
         </div>
@@ -192,32 +195,54 @@ export function AdminIdeaPortalControl({
               fontSize: 13,
             }}
           >
-            <option value="AUTO">Tự động đóng sau 23:59 ngày hạn chót</option>
+            <option value="AUTO">Tự động đóng theo ngày giờ hạn chót</option>
             <option value="FORCE_CLOSED">Đóng cổng ngay lập tức</option>
             <option value="FORCE_OPEN">Luôn mở (bỏ qua ngày hạn chót)</option>
           </select>
         </div>
 
         {mode === "AUTO" && (
-          <div style={{ flex: "0 1 180px", minWidth: 160 }}>
-            <label style={{ fontSize: 12, fontWeight: 600, display: "block", marginBottom: 4, color: "var(--muted)" }}>
-              Ngày hạn chót (đến 23:59)
-            </label>
-            <input
-              type="date"
-              required
-              value={deadlineDate}
-              onChange={(e) => setDeadlineDate(e.target.value)}
-              style={{
-                width: "100%",
-                padding: "7px 10px",
-                borderRadius: 6,
-                border: "1px solid var(--border)",
-                background: "var(--background)",
-                fontSize: 13,
-              }}
-            />
-          </div>
+          <>
+            <div style={{ flex: "0 1 170px", minWidth: 150 }}>
+              <label style={{ fontSize: 12, fontWeight: 600, display: "block", marginBottom: 4, color: "var(--muted)" }}>
+                Ngày hạn chót
+              </label>
+              <input
+                type="date"
+                required
+                value={deadlineDate}
+                onChange={(e) => setDeadlineDate(e.target.value)}
+                style={{
+                  width: "100%",
+                  padding: "7px 10px",
+                  borderRadius: 6,
+                  border: "1px solid var(--border)",
+                  background: "var(--background)",
+                  fontSize: 13,
+                }}
+              />
+            </div>
+
+            <div style={{ flex: "0 1 140px", minWidth: 120 }}>
+              <label style={{ fontSize: 12, fontWeight: 600, display: "block", marginBottom: 4, color: "var(--muted)" }}>
+                Giờ đóng cổng (VN)
+              </label>
+              <input
+                type="time"
+                required
+                value={deadlineTime}
+                onChange={(e) => setDeadlineTime(e.target.value)}
+                style={{
+                  width: "100%",
+                  padding: "7px 10px",
+                  borderRadius: 6,
+                  border: "1px solid var(--border)",
+                  background: "var(--background)",
+                  fontSize: 13,
+                }}
+              />
+            </div>
+          </>
         )}
 
         <div style={{ flex: "2 1 260px", minWidth: 220 }}>

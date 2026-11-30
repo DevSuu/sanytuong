@@ -34,8 +34,8 @@ import {
   DEFAULT_IDEA_PORTAL_CONFIG,
   IdeaPortalConfig,
   evaluateIdeaPortalOpen,
+  formatVietnamIdeaDeadline,
 } from "@/lib/domain/idea-portal-types";
-import { formatVietnamDate } from "@/lib/google-drive/poster-file-utils";
 
 const IDEA_DRAFT_STORAGE_KEY = "utt_submit_idea_draft_v1";
 
@@ -463,8 +463,8 @@ export function SubmitIdeaView() {
             >
               <Clock size={15} color="var(--brand-orange)" style={{ flexShrink: 0 }} />
               <span>
-                Thời hạn tiếp nhận hồ sơ ý tưởng mới Vòng 1: Đến hết{" "}
-                <strong>23:59 ngày {formatVietnamDate(portalConfig.deadlineIso)}</strong>.
+                Thời hạn tiếp nhận hồ sơ ý tưởng mới Vòng 1: Đến{" "}
+                <strong>{formatVietnamIdeaDeadline(portalConfig.deadlineIso)}</strong>.
               </span>
             </div>
           )}

@@ -3,9 +3,9 @@ import { getServerSession } from "@/lib/auth";
 import {
   getIdeaPortalStatus,
   IdeaPortalMode,
+  parseVietnamDateTimeIso,
   saveIdeaPortalConfig,
 } from "@/lib/domain/idea-portal-service";
-import { parseVietnamEndOfDayIso } from "@/lib/google-drive/poster-file-utils";
 
 export const dynamic = "force-dynamic";
 
@@ -63,10 +63,13 @@ export async function PATCH(req: NextRequest) {
 
     let deadlineIso: string | undefined;
     if (typeof body.deadlineDate === "string" && body.deadlineDate.trim().length > 0) {
-      const parsedIso = parseVietnamEndOfDayIso(body.deadlineDate);
+      const parsedIso = parseVietnamDateTimeIso(
+        body.deadlineDate,
+        typeof body.deadlineTime === "string" ? body.deadlineTime : undefined,
+      );
       if (!parsedIso) {
         return NextResponse.json(
-          { error: "Ngày hạn chót không hợp lệ (định dạng YYYY-MM-DD)." },
+          { error: "Ngày hoặc giờ hạn chót không hợp lệ (định dạng YYYY-MM-DD và HH:mm)." },
           { status: 400 },
         );
       }
