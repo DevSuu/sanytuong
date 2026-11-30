@@ -16,6 +16,10 @@ import {
   Users,
   Save,
   Trash2,
+  Lock,
+  Search,
+  Briefcase,
+  Clock,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -25,6 +29,13 @@ import {
   POPULAR_BANKS,
 } from "@/lib/validation/idea-schema";
 import { validateSmartEmail } from "@/lib/validation/email-validator";
+import { useAppNavigation } from "@/context/navigation-context";
+import {
+  DEFAULT_IDEA_PORTAL_CONFIG,
+  IdeaPortalConfig,
+  evaluateIdeaPortalOpen,
+} from "@/lib/domain/idea-portal-types";
+import { formatVietnamDate } from "@/lib/google-drive/poster-file-utils";
 
 const IDEA_DRAFT_STORAGE_KEY = "utt_submit_idea_draft_v1";
 
@@ -49,6 +60,12 @@ const EMPTY_FORM_VALUES: IdeaSubmissionInput = {
 };
 
 export function SubmitIdeaView() {
+  const { goToTab } = useAppNavigation();
+  const [portalConfig, setPortalConfig] = useState<IdeaPortalConfig>(
+    () => DEFAULT_IDEA_PORTAL_CONFIG,
+  );
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+
   const [submitSuccess, setSubmitSuccess] = useState<{
     referenceCode: string;
     email: string;
@@ -159,6 +176,36 @@ export function SubmitIdeaView() {
       subscription.unsubscribe();
     };
   }, [watch]);
+
+  // 3. Synchronize Round 1 Idea Portal open/closed status and update clock tick every 15s
+  useEffect(() => {
+    let ignore = false;
+    const syncPortalStatus = () => {
+      fetch("/api/ideas/portal-status", { cache: "no-store" })
+        .then((res) => res.json())
+        .then((data) => {
+          if (!ignore && data?.ok && data.config) {
+            setPortalConfig(data.config as IdeaPortalConfig);
+            setNowMs(Date.now());
+          }
+        })
+        .catch(() => {});
+    };
+
+    syncPortalStatus();
+    window.addEventListener("focus", syncPortalStatus);
+    const intervalId = window.setInterval(() => {
+      setNowMs(Date.now());
+    }, 15_000);
+
+    return () => {
+      ignore = true;
+      window.removeEventListener("focus", syncPortalStatus);
+      window.clearInterval(intervalId);
+    };
+  }, []);
+
+  const portalEval = evaluateIdeaPortalOpen(portalConfig, nowMs);
 
   const handleClearDraft = () => {
     try {
@@ -298,8 +345,129 @@ export function SubmitIdeaView() {
             </Button>
           </div>
         </div>
+      ) : !portalEval.isOpen ? (
+        <div
+          className="form-panel"
+          style={{
+            maxWidth: 720,
+            margin: "32px auto",
+            textAlign: "center",
+            padding: "clamp(28px, 5vw, 48px) clamp(18px, 4vw, 32px)",
+          }}
+        >
+          <div
+            style={{
+              width: 68,
+              height: 68,
+              borderRadius: "50%",
+              background: "rgba(220, 38, 38, 0.1)",
+              color: "#dc2626",
+              display: "inline-flex",
+              alignItems: "center",
+              justifyContent: "center",
+              marginBottom: 16,
+            }}
+          >
+            <Lock size={32} />
+          </div>
+
+          <div style={{ marginBottom: 10 }}>
+            <span
+              style={{
+                display: "inline-block",
+                padding: "4px 12px",
+                borderRadius: 999,
+                fontSize: 12,
+                fontWeight: 700,
+                background: "rgba(220, 38, 38, 0.1)",
+                color: "#dc2626",
+                border: "1px solid rgba(220, 38, 38, 0.25)",
+              }}
+            >
+              ĐÃ ĐÓNG CỔNG TIẾP NHẬN VÒNG 1
+            </span>
+          </div>
+
+          <h2 style={{ fontSize: "clamp(20px, 4.5vw, 26px)", fontWeight: 800, margin: "8px 0 12px 0" }}>
+            Thông báo ngừng tiếp nhận ý tưởng mới
+          </h2>
+          <p
+            className="page-intro"
+            style={{ margin: "0 auto 24px auto", maxWidth: 560, lineHeight: 1.65 }}
+          >
+            {portalEval.reasonMessage}
+          </p>
+
+          <div
+            style={{
+              background: "var(--surface)",
+              border: "1px solid var(--border)",
+              borderRadius: "10px",
+              padding: "16px 20px",
+              fontSize: 13.5,
+              color: "var(--muted)",
+              textAlign: "left",
+              lineHeight: 1.65,
+              margin: "0 auto 28px auto",
+              maxWidth: 560,
+            }}
+          >
+            <strong style={{ color: "var(--foreground)", display: "block", marginBottom: 6 }}>
+              Dành cho thí sinh đã nộp hồ sơ trước thời hạn:
+            </strong>
+            <ul style={{ margin: 0, paddingLeft: 18 }}>
+              <li>
+                Các hồ sơ ý tưởng đã nộp trước thời hạn vẫn tiếp tục xác minh email, theo dõi kết quả chấm sơ khảo và hoàn thiện hồ sơ Vòng 2 tại mục <strong>Tra cứu hồ sơ</strong>.
+              </li>
+              <li>
+                Sinh viên vẫn có thể tham gia giải các bài toán thực tiễn và các đợt <strong>Sơ tuyển Cuộc thi</strong> đang mở tại <strong>Sảnh nhiệm vụ</strong>.
+              </li>
+            </ul>
+          </div>
+
+          <div style={{ display: "flex", gap: 12, justifyContent: "center", flexWrap: "wrap" }}>
+            <Button
+              type="button"
+              onClick={() => goToTab("tra-cuu")}
+              style={{ background: "var(--brand-orange)", color: "#fff" }}
+            >
+              <Search size={16} />
+              Tra cứu hồ sơ đã nộp
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => goToTab("nhiem-vu")}
+            >
+              <Briefcase size={16} />
+              Khám phá Sảnh nhiệm vụ
+            </Button>
+          </div>
+        </div>
       ) : (
         <form className="form-panel" onSubmit={handleSubmit(onSubmit)} noValidate style={{ maxWidth: 880, margin: "0 auto" }}>
+          {portalConfig.mode === "AUTO" && (
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 8,
+                marginBottom: 14,
+                padding: "10px 14px",
+                background: "rgba(242, 92, 5, 0.08)",
+                border: "1px solid rgba(242, 92, 5, 0.25)",
+                borderRadius: "8px",
+                fontSize: 13,
+                color: "var(--foreground)",
+              }}
+            >
+              <Clock size={15} color="var(--brand-orange)" style={{ flexShrink: 0 }} />
+              <span>
+                Thời hạn tiếp nhận hồ sơ ý tưởng mới Vòng 1: Đến hết{" "}
+                <strong>23:59 ngày {formatVietnamDate(portalConfig.deadlineIso)}</strong>.
+              </span>
+            </div>
+          )}
           <div
             style={{
               display: "flex",

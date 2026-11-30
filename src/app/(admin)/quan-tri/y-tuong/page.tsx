@@ -7,6 +7,8 @@ import { Prisma, IdeaStatus } from "@/generated/prisma/client";
 import { AdminIdeasTable, IdeaTableRow } from "@/components/admin-ideas-table";
 import { IDEA_FILTER_STATUS, IdeaFilterStatus } from "@/lib/domain/idea-state-machine";
 import { hasSubmittedPosterInHistory } from "@/lib/google-drive/poster-drive-service";
+import { getIdeaPortalStatus } from "@/lib/domain/idea-portal-service";
+import { AdminIdeaPortalControl } from "@/components/admin-idea-portal-control";
 
 export const metadata = {
   title: "Danh sách Ý tưởng — Quản trị UTT",
@@ -120,7 +122,7 @@ export default async function AdminIdeasListPage({ searchParams }: PageProps) {
       ? { updatedAt: order }
       : { createdAt: order };
 
-  const [totalCount, ideas] = await Promise.all([
+  const [totalCount, ideas, portalStatus] = await Promise.all([
     db.idea.count({ where }),
     db.idea.findMany({
       where,
@@ -149,6 +151,7 @@ export default async function AdminIdeasListPage({ searchParams }: PageProps) {
         },
       },
     }),
+    getIdeaPortalStatus(),
   ]);
 
   const tableData: IdeaTableRow[] = ideas.map((idea) => ({
@@ -195,6 +198,11 @@ export default async function AdminIdeasListPage({ searchParams }: PageProps) {
           Tìm kiếm, lọc trạng thái, phân trang và quản lý vòng đời xét duyệt các hồ sơ dự thi
         </p>
       </div>
+
+      <AdminIdeaPortalControl
+        initialConfig={portalStatus.config}
+        initialIsOpen={portalStatus.isOpen}
+      />
 
       <AdminIdeasTable
         data={tableData}

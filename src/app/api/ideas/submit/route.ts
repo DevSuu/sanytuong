@@ -14,6 +14,7 @@ import { enqueueEmailJob, processPendingEmailJobs } from "@/lib/email/queue";
 import { getAppUrl } from "@/lib/app-url";
 import { checkTargetRateLimit } from "@/lib/security/rate-limiter";
 import { triggerGoogleSheetsAutoSync } from "@/lib/google-sheets/sync-service";
+import { getIdeaPortalStatus } from "@/lib/domain/idea-portal-service";
 
 class SubmitterIdentityMismatchError extends Error {
   constructor(message: string) {
@@ -24,6 +25,17 @@ class SubmitterIdentityMismatchError extends Error {
 
 export async function POST(req: Request) {
   try {
+    const portalStatus = await getIdeaPortalStatus();
+    if (!portalStatus.isOpen) {
+      return NextResponse.json(
+        {
+          ok: false,
+          error: portalStatus.reasonMessage,
+        },
+        { status: 403 },
+      );
+    }
+
     const body = await req.json();
     const parsed = ideaSubmissionSchema.safeParse(body);
 
