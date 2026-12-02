@@ -1,5 +1,6 @@
 "use client";
 import React, { useState, useEffect } from "react";
+import { createPortal } from "react-dom";
 import {
   ArrowLeft,
   Building2,
@@ -13,6 +14,8 @@ import {
   Send,
   Trophy,
   ExternalLink,
+  ZoomIn,
+  X,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useAppNavigation } from "@/context/navigation-context";
@@ -45,6 +48,7 @@ interface TaskDetailData {
   orderingOrganization: string;
   reward?: string | null;
   category?: string | null;
+  imageUrl?: string | null;
   applicationDeadline?: string | null;
   executionDeadline?: string | null;
   status: TaskStatus;
@@ -95,6 +99,7 @@ export function TaskDetailView({ slug }: { slug: string }) {
   const [myApplication, setMyApplication] = useState<MyApplicationView | null>(null);
   const [submitter, setSubmitter] = useState<SubmitterView | null>(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [isPosterZoomOpen, setIsPosterZoomOpen] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
   const [successInfo, setSuccessInfo] = useState<{
     applicationId: string;
@@ -149,6 +154,17 @@ export function TaskDetailView({ slug }: { slug: string }) {
       ignore = true;
     };
   }, [slug, refreshKey]);
+
+  useEffect(() => {
+    if (!isPosterZoomOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setIsPosterZoomOpen(false);
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [isPosterZoomOpen]);
 
   const handleApplicationSuccess = (result: {
     applicationId: string;
@@ -498,6 +514,70 @@ export function TaskDetailView({ slug }: { slug: string }) {
       <div className="detail-grid">
         {/* LEFT COLUMN: DESCRIPTION & REQUIREMENTS */}
         <div style={{ minWidth: 0 }}>
+          {task.imageUrl && (
+            <div
+              style={{
+                borderRadius: 12,
+                overflow: "hidden",
+                border: "1px solid var(--border)",
+                background: "var(--surface)",
+                marginBottom: 24,
+              }}
+            >
+              <button
+                type="button"
+                onClick={() => setIsPosterZoomOpen(true)}
+                aria-label="Phóng to ảnh poster cuộc thi"
+                style={{
+                  display: "block",
+                  width: "100%",
+                  padding: 0,
+                  border: "none",
+                  background: "rgba(15, 23, 42, 0.35)",
+                  cursor: "zoom-in",
+                }}
+              >
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={task.imageUrl}
+                  alt={task.title}
+                  style={{
+                    width: "100%",
+                    maxHeight: 540,
+                    objectFit: "contain",
+                    display: "block",
+                  }}
+                />
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsPosterZoomOpen(true)}
+                style={{
+                  width: "100%",
+                  padding: "8px 14px",
+                  border: "none",
+                  borderTop: "1px solid var(--border)",
+                  background: "transparent",
+                  color: "var(--muted)",
+                  fontSize: 12,
+                  fontWeight: 500,
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  gap: 6,
+                  cursor: "pointer",
+                }}
+              >
+                <ZoomIn size={14} />
+                <span>
+                  {isComp
+                    ? "Poster / Ảnh minh họa cuộc thi — Bấm vào ảnh để phóng to xem chi tiết"
+                    : "Ảnh minh họa nhiệm vụ — Bấm vào ảnh để phóng to"}
+                </span>
+              </button>
+            </div>
+          )}
+
           <div style={{ marginBottom: 28 }}>
             <h3 style={{ fontSize: 18, fontWeight: 700, marginBottom: 10 }}>
               Mô tả bài toán / Nhiệm vụ
@@ -713,6 +793,66 @@ export function TaskDetailView({ slug }: { slug: string }) {
         lookupToken={typeof window !== "undefined" ? localStorage.getItem("utt_lookup_token") : null}
         onSuccess={handleApplicationSuccess}
       />
+
+      {isPosterZoomOpen &&
+        task.imageUrl &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Xem ảnh poster phóng to"
+            onClick={() => setIsPosterZoomOpen(false)}
+            style={{
+              position: "fixed",
+              inset: 0,
+              zIndex: 10000,
+              background: "rgba(2, 6, 23, 0.88)",
+              backdropFilter: "blur(4px)",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              padding: 20,
+            }}
+          >
+            <button
+              type="button"
+              aria-label="Đóng ảnh phóng to"
+              onClick={() => setIsPosterZoomOpen(false)}
+              style={{
+                position: "fixed",
+                top: 18,
+                right: 18,
+                width: 40,
+                height: 40,
+                borderRadius: "50%",
+                border: "1px solid rgba(255, 255, 255, 0.2)",
+                background: "rgba(15, 23, 42, 0.85)",
+                color: "#ffffff",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                cursor: "pointer",
+              }}
+            >
+              <X size={20} />
+            </button>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={task.imageUrl}
+              alt={task.title}
+              onClick={(e) => e.stopPropagation()}
+              style={{
+                maxWidth: "94vw",
+                maxHeight: "90vh",
+                objectFit: "contain",
+                borderRadius: 10,
+                boxShadow: "0 20px 50px rgba(0, 0, 0, 0.55)",
+              }}
+            />
+          </div>,
+          document.body,
+        )}
     </div>
   );
 }
