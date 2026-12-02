@@ -3,6 +3,7 @@ import { reviewRecruitmentApplication } from "@/lib/domain/recruitment-service";
 import { recruitmentApplicationReviewSchema } from "@/lib/validation/recruitment-schema";
 import { triggerGoogleSheetsAutoSync } from "@/lib/google-sheets/sync-service";
 import { processPendingEmailJobs } from "@/lib/email/queue";
+import { DomainValidationError } from "@/lib/domain/profile-state-machine";
 
 function extractLookupToken(req: Request, body?: Record<string, unknown>): string | null {
   const url = new URL(req.url);
@@ -71,8 +72,13 @@ export async function POST(
       data: result,
     });
   } catch (error: unknown) {
-    const message =
-      error instanceof Error ? error.message : "Đã xảy ra lỗi khi xét duyệt ứng viên.";
-    return NextResponse.json({ ok: false, error: message }, { status: 400 });
+    if (error instanceof DomainValidationError) {
+      return NextResponse.json({ ok: false, error: error.message }, { status: 400 });
+    }
+    console.error("[RecruitmentAppReviewError]", error);
+    return NextResponse.json(
+      { ok: false, error: "Đã xảy ra lỗi hệ thống khi xử lý yêu cầu. Vui lòng thử lại sau." },
+      { status: 500 },
+    );
   }
 }

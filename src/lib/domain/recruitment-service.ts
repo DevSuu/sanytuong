@@ -24,6 +24,28 @@ import {
 
 type TxClient = Parameters<Parameters<PrismaClient["$transaction"]>[0]>[0];
 
+function safeNormalizeEmail(raw?: string | null): string | null {
+  if (!raw || typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  return normalizeEmail(trimmed);
+}
+
+function hasMatchingProjectMember(
+  members: Array<{ studentCode?: string | null; email?: string | null }>,
+  studentCodeNorm: string,
+  emailNorm: string,
+): boolean {
+  return members.some((m) => {
+    const memberCodeNorm = m.studentCode?.trim().toUpperCase();
+    const memberEmailNorm = safeNormalizeEmail(m.email);
+    return (
+      (Boolean(memberCodeNorm) && memberCodeNorm === studentCodeNorm) ||
+      (Boolean(memberEmailNorm) && memberEmailNorm === emailNorm)
+    );
+  });
+}
+
 // ============================================================================
 // 1. PUBLIC QUERIES & VIEWS (PII Safe)
 // ============================================================================
@@ -497,7 +519,10 @@ export async function submitRecruitmentApplication(
   client?: PrismaClient,
 ): Promise<SubmitApplicationResult> {
   const db = client || getDb();
-  const emailNorm = normalizeEmail(input.email);
+  const emailNorm = safeNormalizeEmail(input.email);
+  if (!emailNorm) {
+    throw new DomainValidationError("Vui lòng nhập địa chỉ email hợp lệ.");
+  }
   const studentCodeNorm = input.studentCode.trim().toUpperCase();
 
   // Invariant 5: Consent check
@@ -526,23 +551,21 @@ export async function submitRecruitmentApplication(
   }
 
   // Prevent Leader from applying to their own idea
+  const leaderCodeNorm = post.idea.submitter.studentCode?.trim().toUpperCase();
+  const leaderEmailNorm = safeNormalizeEmail(post.idea.submitter.email);
   if (
-    post.idea.submitter.studentCode.toUpperCase() === studentCodeNorm ||
-    normalizeEmail(post.idea.submitter.email) === emailNorm
+    (Boolean(leaderCodeNorm) && leaderCodeNorm === studentCodeNorm) ||
+    (Boolean(leaderEmailNorm) && leaderEmailNorm === emailNorm)
   ) {
     throw new DomainValidationError("Bạn là Trưởng nhóm của đề tài này, không thể nộp đơn ứng tuyển.");
   }
 
   // Check if candidate is already in the project members
-  if (post.idea.projectProfile?.members) {
-    const alreadyInTeam = post.idea.projectProfile.members.some(
-      (m) =>
-        (m.studentCode && m.studentCode.toUpperCase() === studentCodeNorm) ||
-        normalizeEmail(m.email) === emailNorm,
-    );
-    if (alreadyInTeam) {
-      throw new DomainValidationError("Bạn đã là thành viên trong nhóm nghiên cứu của đề tài này.");
-    }
+  if (
+    post.idea.projectProfile?.members &&
+    hasMatchingProjectMember(post.idea.projectProfile.members, studentCodeNorm, emailNorm)
+  ) {
+    throw new DomainValidationError("Bạn đã là thành viên trong nhóm nghiên cứu của đề tài này.");
   }
 
   // Check unique constraints for this post: studentCode and email
@@ -1071,10 +1094,11 @@ export async function reviewRecruitmentApplication(
     }
 
     // Check duplicate studentCode or email in members
-    const isDuplicate = profile.members.some(
-      (m) =>
-        (m.studentCode && m.studentCode.toUpperCase() === app.studentCode.toUpperCase()) ||
-        normalizeEmail(m.email) === app.emailNormalized,
+    const appCodeNorm = app.studentCode.trim().toUpperCase();
+    const isDuplicate = hasMatchingProjectMember(
+      profile.members,
+      appCodeNorm,
+      app.emailNormalized,
     );
     if (isDuplicate) {
       throw new DomainValidationError(

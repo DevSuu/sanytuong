@@ -4,6 +4,7 @@ import { submitRecruitmentApplication } from "@/lib/domain/recruitment-service";
 import { triggerGoogleSheetsAutoSync } from "@/lib/google-sheets/sync-service";
 import { processPendingEmailJobs } from "@/lib/email/queue";
 import { checkTargetRateLimit } from "@/lib/security/rate-limiter";
+import { DomainValidationError } from "@/lib/domain/profile-state-machine";
 
 export async function POST(
   req: Request,
@@ -54,8 +55,13 @@ export async function POST(
       data: result,
     });
   } catch (error: unknown) {
-    const message =
-      error instanceof Error ? error.message : "Đã xảy ra lỗi khi gửi đơn ứng tuyển.";
-    return NextResponse.json({ ok: false, error: message }, { status: 400 });
+    if (error instanceof DomainValidationError) {
+      return NextResponse.json({ ok: false, error: error.message }, { status: 400 });
+    }
+    console.error("[RecruitmentApplyError]", error);
+    return NextResponse.json(
+      { ok: false, error: "Đã xảy ra lỗi hệ thống khi xử lý yêu cầu. Vui lòng thử lại sau." },
+      { status: 500 },
+    );
   }
 }
