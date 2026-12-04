@@ -6,6 +6,26 @@ export interface RenderedEmail {
   html: string;
 }
 
+const ROUND2_POSTER_CANVA_TEMPLATE_URL =
+  "https://www.canva.com/design/DAG9EbWlm14/xmgHfivkBAi5znRonvNQag/edit";
+
+const ROUND2_IMPORTANT_NOTES_TEXT = `MỐC THỜI GIAN & LƯU Ý QUAN TRỌNG VÒNG 2:
+- Hạn nộp: 06/12/2026 (hoàn thiện hồ sơ đội thi và nộp tệp Standee Poster .PDF trên website).
+- Quy cách Poster (bắt buộc): Bắt buộc giữ nguyên kích thước (0,8x1,8m) và bố cục (form) của poster mẫu, chỉ trình bày trong 01 poster duy nhất, sử dụng hình ảnh chất lượng cao để đảm bảo in ấn đẹp mắt.
+- Ngày triển lãm Poster & Chung kết Vòng 2: 15/12/2026 (xét giải thưởng Vòng 2 và đề xuất hỗ trợ kinh phí phát triển sản phẩm Vòng 3 từ 10.000.000 – 150.000.000 VNĐ).
+- Nhóm chuẩn bị bài thuyết trình về nguyên lý hoạt động, tính khả thi, kế hoạch triển khai & dự toán kinh phí (khuyến khích mang theo bản mẫu prototype hoặc demo nếu có).`;
+
+const ROUND2_IMPORTANT_NOTES_HTML = `
+        <div class="reason-box" style="font-style: normal; color: #7c2d12; background: #fefce8; border-left-color: #eab308;">
+          <strong style="display: block; margin-bottom: 6px; color: #854d0e;">📅 Mốc thời gian &amp; Lưu ý quan trọng Vòng 2:</strong>
+          <ul style="margin: 0; padding-left: 18px; font-size: 13.5px; line-height: 1.65;">
+            <li><strong>Hạn nộp: 06/12/2026</strong> (hoàn thiện hồ sơ đội thi và nộp tệp Standee Poster <code>.PDF</code> trên website).</li>
+            <li><strong>Quy cách Poster (bắt buộc):</strong> <strong>Bắt buộc giữ nguyên kích thước (0,8x1,8m), bố cục (form) của poster mẫu</strong>, chỉ trình bày trong <strong>01 poster duy nhất</strong>, sử dụng hình ảnh chất lượng cao để đảm bảo in ấn đẹp mắt.</li>
+            <li><strong>Ngày triển lãm Poster &amp; Chung kết Vòng 2:</strong> <strong>15/12/2026</strong> — BGK chấm giải thưởng Vòng 2 và xét đề xuất hỗ trợ kinh phí phát triển sản phẩm Vòng 3 (từ 10 – 150 triệu VNĐ).</li>
+            <li>Chuẩn bị bài thuyết trình về nguyên lý hoạt động, tính khả thi, kế hoạch triển khai &amp; dự toán kinh phí (khuyến khích mang theo prototype/demo nếu có).</li>
+          </ul>
+        </div>`;
+
 function baseHtmlLayout(title: string, contentHtml: string): string {
   return `<!DOCTYPE html>
 <html lang="vi">
@@ -25,8 +45,8 @@ function baseHtmlLayout(title: string, contentHtml: string): string {
     .info-label { font-size: 12px; color: #64748b; text-transform: uppercase; font-weight: 600; }
     .info-value { font-size: 16px; color: #ea580c; font-weight: 700; margin-top: 4px; }
     .reason-box { background: #fff7ed; border-left: 4px solid #ea580c; padding: 14px 16px; border-radius: 4px; margin: 16px 0; font-style: italic; color: #9a3412; }
-    .btn-container { text-align: center; margin: 32px 0; }
-    .btn { display: inline-block; background-color: #ea580c; color: #ffffff !important; font-weight: 600; text-decoration: none; padding: 12px 32px; border-radius: 6px; font-size: 15px; }
+    .btn-container { text-align: center; margin: 28px 0; }
+    .btn { display: inline-block; background-color: #ea580c; color: #ffffff !important; font-weight: 600; text-decoration: none; padding: 12px 28px; border-radius: 6px; font-size: 15px; margin: 4px 6px; }
     .footer { background: #f8fafc; border-top: 1px solid #e2e8f0; padding: 20px 24px; text-align: center; font-size: 12px; color: #64748b; }
     .footer a { color: #2563eb; text-decoration: none; }
   </style>
@@ -160,19 +180,36 @@ Email hỗ trợ: i4t@utt.edu.vn`;
       const refCode = String(payload.referenceCode || "N/A");
       const title = String(payload.title || "Ý tưởng dự thi");
       const lookupUrl = payload.lookupUrl ? String(payload.lookupUrl) : null;
+      const exampleFileName = `${refCode && refCode !== "N/A" ? refCode : "TTST-02-XX"}.pdf`;
 
-      const subject = `[UTT - Sáng tạo 4.0] Chúc mừng! Ý tưởng "${refCode}" đã được duyệt — Vui lòng hoàn thiện hồ sơ`;
+      const subject = `[UTT - Sáng tạo 4.0] Chúc mừng! Ý tưởng "${refCode}" vào Vòng 2 — Hướng dẫn hồ sơ & mẫu Standee Poster`;
 
       const text = `Kính gửi ${submitterName},
 
-Ban tổ chức Cuộc thi "Thử thách Sáng tạo 4.0" trân trọng thông báo:
-Ý tưởng của bạn "${title}" (Mã hồ sơ: ${refCode}) ĐÃ ĐƯỢC PHÊ DUYỆT vượt qua Vòng 1!
+CHÚC MỪNG BẠN VÀ NHÓM TÁC GIẢ!
+Ban tổ chức Cuộc thi "Thử thách Sáng tạo 4.0 — Mùa 2" trân trọng thông báo:
+Ý tưởng của bạn "${title}" (Mã hồ sơ: ${refCode}) ĐÃ ĐƯỢC HỘI ĐỒNG CHUYÊN MÔN PHÊ DUYỆT vượt qua Vòng 1, chính thức bước vào VÒNG 2: Thuyết trình & Xét hỗ trợ kinh phí phát triển ý tưởng!
 
-YÊU CẦU QUAN TRỌNG — HOÀN THIỆN HỒ SƠ VÒNG 2:
-Để xác nhận tham gia Vòng 2, bạn vui lòng truy cập đường dẫn bên dưới để:
-1. Kê khai đầy đủ danh sách Thành viên tham gia và Giảng viên hướng dẫn, sau đó bấm "Gửi hồ sơ cho Ban tổ chức".
-2. (Tùy chọn) Nếu nhóm chưa đủ người, bạn có thể đăng tin tuyển thêm đồng đội lên Hội chợ ý tưởng ngay trong trang quản lý hồ sơ.
-${lookupUrl ? `\nHoàn thiện hồ sơ ngay tại:\n${lookupUrl}\n` : ""}
+Để hoàn tất thủ tục tham dự Vòng 2, nhóm tác giả vui lòng thực hiện theo 03 bước sau:
+
+BƯỚC 1 — HOÀN THIỆN HỒ SƠ ĐỘI THI VÒNG 2 TRÊN WEBSITE:
+1. Truy cập Trang quản lý hồ sơ${lookupUrl ? ` tại: ${lookupUrl}` : " của đội"}.
+2. Kê khai đầy đủ danh sách Thành viên tham gia và Giảng viên hướng dẫn, sau đó bấm "Gửi hồ sơ cho Ban tổ chức" để BTC xét duyệt và mở cổng nộp Poster.
+3. (Tùy chọn) Nếu nhóm chưa đủ người, bạn có thể đăng tin tuyển thêm đồng đội lên Hội chợ ý tưởng ngay trong trang quản lý hồ sơ.
+
+BƯỚC 2 — THIẾT KẾ STANDEE POSTER VÒNG 2 (KÍCH THƯỚC 0,8 x 1,8m) THEO MẪU CANVA CỦA BTC:
+- Đường dẫn mẫu Standee Poster (Canva): ${ROUND2_POSTER_CANVA_TEMPLATE_URL}
+- Mở link Canva trên -> chọn Tệp (File) -> Tạo bản sao (Make a copy) về tài khoản Canva cá nhân để chỉnh sửa (tuyệt đối không sửa trực tiếp vào file mẫu gốc; giữ nguyên logo và bộ nhận diện cuộc thi).
+- Bắt buộc giữ nguyên kích thước (0,8 x 1,8m), bố cục (form) của poster mẫu, chỉ trình bày trong 01 poster duy nhất, sử dụng hình ảnh chất lượng cao để đảm bảo in ấn đẹp mắt.
+- Trình bày đầy đủ: Tên đề tài, Mã hồ sơ (${refCode}), thông tin nhóm tác giả, đặt vấn đề, giải pháp công nghệ, tính mới & kết quả dự kiến.
+- Xuất tệp định dạng PDF Print (.PDF, dung lượng tối đa 150 MB).
+
+BƯỚC 3 — NỘP FILE STANDEE POSTER TRỰC TIẾP TRÊN WEBSITE:
+- Sau khi hồ sơ đội thi được BTC duyệt, vào lại Trang quản lý hồ sơ -> mục "Nộp Poster dự thi Vòng 2" -> tải tệp .PDF lên.
+- Hệ thống sẽ tự động chuẩn hóa tên tệp theo đúng mã đề tài (${exampleFileName}) và ghi nhận trạng thái Đã nộp Poster ngay lập tức.
+
+${ROUND2_IMPORTANT_NOTES_TEXT}
+${lookupUrl ? `\nHoàn thiện hồ sơ & nộp Poster ngay tại:\n${lookupUrl}\n` : ""}
 Trân trọng,
 Ban tổ chức Cuộc thi Sáng tạo 4.0 UTT
 Email hỗ trợ: i4t@utt.edu.vn`;
@@ -181,36 +218,53 @@ Email hỗ trợ: i4t@utt.edu.vn`;
         subject,
         `
         <div class="greeting">Kính gửi ${submitterName},</div>
-        <p style="color: #16a34a; font-weight: 600; font-size: 17px;">🎉 CHÚC MỪNG BẠN VÀ NHÓM TÁC GIẢ!</p>
-        <p>Ban tổ chức cuộc thi <strong>"Thử thách Sáng tạo 4.0"</strong> trân trọng thông báo ý tưởng của bạn đã được Hội đồng chuyên môn <strong>PHÊ DUYỆT</strong> vượt qua Vòng 1.</p>
-        
+        <p style="color: #16a34a; font-weight: 700; font-size: 17px; margin: 0 0 12px;">🎉 CHÚC MỪNG BẠN VÀ NHÓM TÁC GIẢ!</p>
+        <p>Ban tổ chức Cuộc thi <strong>&ldquo;Thử thách Sáng tạo 4.0 — Mùa 2&rdquo;</strong> trân trọng thông báo ý tưởng của nhóm đã được Hội đồng chuyên môn <strong>PHÊ DUYỆT</strong> vượt qua Vòng 1, chính thức bước vào <strong>Vòng 2: Thuyết trình &amp; Xét hỗ trợ kinh phí phát triển ý tưởng</strong>.</p>
+
         <div class="info-box" style="border-left: 4px solid #16a34a;">
-          <div class="info-label">Mã hồ sơ được phê duyệt</div>
+          <div class="info-label">Mã hồ sơ được phê duyệt vào Vòng 2</div>
           <div class="info-value" style="color: #16a34a;">${refCode}</div>
-          <p style="margin: 8px 0 0; font-size: 14px; color: #334155;"><strong>Tên ý tưởng:</strong> ${title}</p>
+          <p style="margin: 8px 0 0; font-size: 14px; color: #334155;"><strong>Tên ý tưởng / đề tài:</strong> ${title}</p>
         </div>
 
         <div class="info-box" style="background: #fff7ed; border: 1px solid #fed7aa; border-left: 4px solid #ea580c;">
           <div style="font-size: 13px; font-weight: 700; color: #c2410c; text-transform: uppercase; margin-bottom: 8px;">
-            📌 Yêu cầu quan trọng: Hoàn thiện hồ sơ Vòng 2
+            📌 Bước 1: Hoàn thiện hồ sơ đội thi Vòng 2 trên website
           </div>
-          <p style="margin: 0 0 8px; font-size: 14px; color: #334155;">
-            Để chính thức xác nhận tham gia <strong>Vòng 2</strong>, bạn vui lòng bấm vào nút <strong>"Hoàn thiện hồ sơ"</strong> bên dưới để thực hiện:
-          </p>
           <ol style="margin: 0; padding-left: 20px; font-size: 14px; color: #334155; line-height: 1.65;">
-            <li>Kê khai đầy đủ danh sách <strong>Thành viên tham gia &amp; Giảng viên hướng dẫn</strong>, sau đó nhấn <strong>"Gửi hồ sơ cho Ban tổ chức"</strong>.</li>
+            <li>Truy cập <strong>Trang quản lý hồ sơ</strong> bằng nút màu cam bên dưới.</li>
+            <li>Kê khai đầy đủ danh sách <strong>Thành viên tham gia &amp; Giảng viên hướng dẫn</strong>, sau đó nhấn <strong>&ldquo;Gửi hồ sơ cho Ban tổ chức&rdquo;</strong> để BTC kiểm duyệt và mở cổng nộp Poster.</li>
             <li><em>(Tùy chọn)</em> Nếu nhóm chưa đủ thành viên, bạn có thể đăng tin tìm thêm đồng đội trên <strong>Hội chợ ý tưởng</strong> ngay tại trang này.</li>
           </ol>
         </div>
-        ${
-          lookupUrl
-            ? `
-        <div class="btn-container">
-          <a href="${lookupUrl}" class="btn" target="_blank">Hoàn thiện hồ sơ</a>
+
+        <div class="info-box" style="background: #f0f9ff; border: 1px solid #bae6fd; border-left: 4px solid #0284c7;">
+          <div style="font-size: 13px; font-weight: 700; color: #0369a1; text-transform: uppercase; margin-bottom: 8px;">
+            🎨 Bước 2: Thiết kế Standee Poster Vòng 2 (Kích thước 0,8 x 1,8m) theo mẫu Canva của BTC
+          </div>
+          <ul style="margin: 0; padding-left: 20px; font-size: 14px; color: #334155; line-height: 1.65;">
+            <li>Mở mẫu Standee Poster trên Canva bằng nút màu xanh bên dưới, vào <strong>Tệp (File) &rarr; Tạo bản sao (Make a copy)</strong> về tài khoản cá nhân để chỉnh sửa <em>(không chỉnh sửa trực tiếp trên file mẫu gốc; giữ nguyên logo &amp; bộ nhận diện cuộc thi)</em>.</li>
+            <li><strong>Bắt buộc giữ nguyên kích thước (<code>0,8 x 1,8m</code>), bố cục (form) của poster mẫu, chỉ trình bày trong <code>01</code> poster duy nhất, sử dụng hình ảnh chất lượng cao để đảm bảo in ấn đẹp mắt.</strong></li>
+            <li>Trình bày rõ ràng: <strong>Tên đề tài, Mã hồ sơ (<code>${refCode}</code>), thông tin nhóm tác giả</strong>, vấn đề thực tiễn, giải pháp công nghệ, tính mới và kết quả dự kiến.</li>
+            <li>Xuất tệp định dạng <strong>PDF Print (<code>.PDF</code>)</strong>, dung lượng tối đa <strong>150 MB</strong>.</li>
+          </ul>
         </div>
-        `
-            : ""
-        }
+
+        <div class="info-box" style="background: #f8fafc; border: 1px solid #cbd5e1; border-left: 4px solid #1e3a8a;">
+          <div style="font-size: 13px; font-weight: 700; color: #1e3a8a; text-transform: uppercase; margin-bottom: 8px;">
+            📤 Bước 3: Nộp file Standee Poster trực tiếp trên website
+          </div>
+          <p style="margin: 0; font-size: 14px; color: #334155; line-height: 1.65;">
+            Sau khi hồ sơ đội thi được BTC duyệt, vào lại <strong>Trang quản lý hồ sơ &rarr; mục Nộp Poster dự thi Vòng 2</strong> và tải tệp <code>.PDF</code> lên. Hệ thống sẽ tự động chuẩn hóa tên tệp thành <code style="color: #c2410c; font-weight: 700;">${exampleFileName}</code> và ghi nhận trạng thái <strong>Đã nộp Poster</strong> ngay lập tức.
+          </p>
+        </div>
+
+        ${ROUND2_IMPORTANT_NOTES_HTML}
+
+        <div class="btn-container">
+          ${lookupUrl ? `<a href="${lookupUrl}" class="btn" style="background-color: #ea580c;" target="_blank">Hoàn thiện hồ sơ &amp; Nộp Poster</a>` : ""}
+          <a href="${ROUND2_POSTER_CANVA_TEMPLATE_URL}" class="btn" style="background-color: #0284c7;" target="_blank">Mở mẫu Standee Poster (Canva)</a>
+        </div>
         <p style="font-size: 13px; color: #64748b; text-align: center;"><em>* Vui lòng lưu giữ email này để truy cập và quản lý hồ sơ đề tài của nhóm trong suốt cuộc thi.</em></p>
       `,
       );
@@ -514,14 +568,14 @@ Ban tổ chức Cuộc thi Sáng tạo UTT`;
 Ban tổ chức Cuộc thi Thử thách Sáng tạo 4.0 UTT trân trọng thông báo:
 Hồ sơ đội thi Vòng 2 của đề tài "${title}" (${refCode}) đã được Ban tổ chức kiểm tra và PHÊ DUYỆT HOÀN TẤT.
 
-HƯỚNG DẪN NỘP POSTER DỰ THI VÒNG 2 (TRỰC TIẾP TRÊN WEBSITE):
-1. Truy cập Trang quản lý hồ sơ của đội trên website qua liên kết bên dưới.
-2. Tại mục Nộp Poster dự thi Vòng 2, chọn tệp Poster (định dạng .PDF — tối đa 150MB) và nhấn "Tải lên & Nộp Poster ngay".
-3. Hệ thống sẽ tự động đổi tên tệp theo đúng chuẩn mã đề tài (${exampleFileName}), lưu trữ an toàn và ghi nhận trạng thái Đã nộp Poster ngay lập tức.
+HƯỚNG DẪN THIẾT KẾ & NỘP POSTER DỰ THI VÒNG 2 (TRỰC TIẾP TRÊN WEBSITE):
+1. Mở mẫu Standee Poster trên Canva tại: ${ROUND2_POSTER_CANVA_TEMPLATE_URL} -> chọn Tệp (File) -> Tạo bản sao (Make a copy) về tài khoản cá nhân để chỉnh sửa (kích thước 0,8 x 1,8m, giữ nguyên bố cục mẫu, 01 poster duy nhất, ảnh chất lượng cao), sau đó xuất định dạng .PDF (PDF Print, tối đa 150MB).
+2. Truy cập Trang quản lý hồ sơ của đội trên website qua liên kết bên dưới.
+3. Tại mục Nộp Poster dự thi Vòng 2, chọn tệp Poster (.PDF) và nhấn "Tải lên & Nộp Poster ngay".
+4. Hệ thống sẽ tự động đổi tên tệp theo đúng chuẩn mã đề tài (${exampleFileName}), lưu trữ an toàn và ghi nhận trạng thái Đã nộp Poster ngay lập tức.
 
-Truy cập Trang hồ sơ & Nộp Poster ngay:
-${lookupUrl}
-
+${ROUND2_IMPORTANT_NOTES_TEXT}
+${lookupUrl ? `\nTruy cập Trang hồ sơ & Nộp Poster ngay:\n${lookupUrl}\n` : ""}
 Trân trọng,
 Ban tổ chức Cuộc thi Sáng tạo UTT`;
 
@@ -543,24 +597,22 @@ Ban tổ chức Cuộc thi Sáng tạo UTT`;
 
         <div class="info-box" style="background: #f0f9ff; border: 1px solid #bae6fd; border-left: 4px solid #0284c7;">
           <div style="font-size: 13px; font-weight: 700; color: #0369a1; text-transform: uppercase; margin-bottom: 8px;">
-            📤 Hướng dẫn nộp Poster dự thi Vòng 2 (Trực tiếp trên website)
+            📤 Hướng dẫn thiết kế &amp; nộp Poster dự thi Vòng 2 (Trực tiếp trên website)
           </div>
           <ol style="margin: 0; padding-left: 20px; font-size: 14px; color: #334155; line-height: 1.7;">
+            <li>Mở mẫu Standee Poster trên Canva bằng nút màu xanh bên dưới, chọn <strong>Tệp (File) &rarr; Tạo bản sao (Make a copy)</strong> về tài khoản cá nhân để chỉnh sửa <em>(không sửa trực tiếp vào file mẫu gốc; giữ nguyên kích thước <strong><code>0,8 x 1,8m</code></strong>, bố cục mẫu, <strong>01</strong> poster duy nhất, ảnh chất lượng cao)</em>, rồi xuất tệp định dạng <code>.PDF</code> (tối đa <code>150MB</code>).</li>
             <li>Bấm nút màu cam bên dưới để mở <strong>Trang quản lý hồ sơ</strong> của đội trên website.</li>
-            <li>Tại mục <strong>Nộp Poster dự thi Vòng 2</strong>, chọn tệp Poster (định dạng <code>.PDF</code> — tối đa <code>150MB</code>) và nhấn <strong>&ldquo;Tải lên &amp; Nộp Poster ngay&rdquo;</strong>.</li>
+            <li>Tại mục <strong>Nộp Poster dự thi Vòng 2</strong>, chọn tệp Poster (<code>.PDF</code>) và nhấn <strong>&ldquo;Tải lên &amp; Nộp Poster ngay&rdquo;</strong>.</li>
             <li>Hệ thống sẽ <strong>tự động đổi tên tệp theo đúng chuẩn mã đề tài (<code style="color: #c2410c; font-weight: 700;">${exampleFileName}</code>)</strong>, lưu trữ an toàn và ghi nhận trạng thái <strong>Đã nộp Poster</strong> ngay lập tức.</li>
           </ol>
         </div>
 
-        ${
-          lookupUrl
-            ? `
+        ${ROUND2_IMPORTANT_NOTES_HTML}
+
         <div class="btn-container">
-          <a href="${lookupUrl}" class="btn" style="background-color: #ea580c;" target="_blank">Truy cập Trang hồ sơ &amp; Nộp Poster ngay</a>
+          ${lookupUrl ? `<a href="${lookupUrl}" class="btn" style="background-color: #ea580c;" target="_blank">Truy cập Trang hồ sơ &amp; Nộp Poster ngay</a>` : ""}
+          <a href="${ROUND2_POSTER_CANVA_TEMPLATE_URL}" class="btn" style="background-color: #0284c7;" target="_blank">Mở mẫu Standee Poster (Canva)</a>
         </div>
-        `
-            : ""
-        }
       `,
       );
 
